@@ -174,7 +174,7 @@ test('init handles non-git folder and --init-git, plus full git repo with dev br
 
 function canExecutePosixSh() {
   const candidates = process.platform === 'win32'
-    ? ['C:\\Program Files\\Git\\bin\\sh.exe', 'sh']
+    ? ['C:\\Program Files\\Git\\bin\\sh.exe', 'C:\\Program Files\\Git\\usr\\bin\\sh.exe', 'sh']
     : ['sh'];
   for (const bin of candidates) {
     const res = spawnSync(bin, ['-c', 'exit 0'], { encoding: 'utf8' });
@@ -187,11 +187,24 @@ function canExecutePosixSh() {
   return false;
 }
 
-test('pre-commit hook blocks direct commits on main and allows dev + merge from dev', (t) => {
-  if (!canExecutePosixSh()) {
-    t.skip('Entorno sandbox bloquea MSYS2 sh.exe; ejecutar fuera del sandbox o en CI para prueba en vivo de Git hooks');
-    return;
+function requireLiveHooksOrSkip(t) {
+  if (canExecutePosixSh()) return true;
+  const mustRun =
+    Boolean(process.env.CI) ||
+    process.env.SKILL_WORKFLOW_REQUIRE_LIVE_HOOKS === '1';
+  if (mustRun) {
+    assert.fail(
+      'POSIX sh no disponible para ejecutar los tests en vivo de Git hooks con CI/SKILL_WORKFLOW_REQUIRE_LIVE_HOOKS activo'
+    );
   }
+  t.skip(
+    'Entorno sandbox bloquea MSYS2 sh.exe; ejecutar fuera del sandbox o en CI para prueba en vivo de Git hooks'
+  );
+  return false;
+}
+
+test('pre-commit hook blocks direct commits on main and allows dev + merge from dev', (t) => {
+  if (!requireLiveHooksOrSkip(t)) return;
 
   const gitDir = makeTempDir('sw-hook-live-');
   const homeDir = makeTempDir('sw-hook-live-home-');
@@ -242,6 +255,72 @@ test('pre-commit hook blocks direct commits on main and allows dev + merge from 
     encoding: 'utf8'
   });
   assert.equal(mergeCommit.status, 0, mergeCommit.stderr);
+});
+
+test('pre-push hook blocks force-push and branch deletion on main while allowing fast-forward push', (t) => {
+  if (!requireLiveHooksOrSkip(t)) return;
+
+  const gitDir = makeTempDir('sw-push-live-');
+  const remoteDir = makeTempDir('sw-push-remote-');
+  const homeDir = makeTempDir('sw-push-home-');
+  t.after(() => {
+    fs.rmSync(gitDir, { recursive: true, force: true });
+    fs.rmSync(remoteDir, { recursive: true, force: true });
+    fs.rmSync(homeDir, { recursive: true, force: true });
+  });
+
+  execFileSync('git', ['init', '--bare', remoteDir], { stdio: 'ignore' });
+  initGitWithCommit(gitDir);
+  execFileSync('git', ['remote', 'add', 'origin', remoteDir], { cwd: gitDir });
+
+  const initRes = runCli(['init', '--home', homeDir], gitDir);
+  assert.equal(initRes.status, 0, initRes.stderr);
+
+  execFileSync('git', ['add', '.'], { cwd: gitDir });
+  execFileSync('git', ['commit', '-m', 'chore: adopt skill-workflow'], { cwd: gitDir, stdio: 'ignore' });
+
+  execFileSync('git', ['switch', 'main'], { cwd: gitDir, stdio: 'ignore' });
+  const initialMerge = spawnSync('git', ['merge', '--no-ff', 'dev', '-m', "Merge branch 'dev'"], {
+    cwd: gitDir,
+    encoding: 'utf8'
+  });
+  assert.equal(initialMerge.status, 0, initialMerge.stderr);
+  assert.ok(fs.existsSync(path.join(gitDir, '.githooks', 'pre-push')));
+
+  execFileSync('git', ['push', '-u', 'origin', 'main'], { cwd: gitDir, stdio: 'ignore' });
+  execFileSync('git', ['push', '-u', 'origin', 'dev'], { cwd: gitDir, stdio: 'ignore' });
+
+  // Fast-forward push to main succeeds
+  execFileSync('git', ['switch', 'dev'], { cwd: gitDir, stdio: 'ignore' });
+  fs.writeFileSync(path.join(gitDir, 'ff.txt'), 'ff\n', 'utf8');
+  execFileSync('git', ['add', 'ff.txt'], { cwd: gitDir });
+  execFileSync('git', ['commit', '-m', 'feat: fast-forward change'], { cwd: gitDir, stdio: 'ignore' });
+
+  execFileSync('git', ['switch', 'main'], { cwd: gitDir, stdio: 'ignore' });
+  execFileSync('git', ['merge', '--no-ff', 'dev', '-m', "Merge branch 'dev'"], { cwd: gitDir, stdio: 'ignore' });
+  const ffPush = spawnSync('git', ['push', 'origin', 'main'], { cwd: gitDir, encoding: 'utf8' });
+  assert.equal(ffPush.status, 0, ffPush.stderr);
+
+  // Force-push (non-fast-forward) to main is blocked by pre-push
+  execFileSync('git', ['reset', '--hard', 'HEAD~1'], { cwd: gitDir, stdio: 'ignore' });
+  fs.writeFileSync(path.join(gitDir, 'divergent.txt'), 'div\n', 'utf8');
+  execFileSync('git', ['add', 'divergent.txt'], { cwd: gitDir });
+  execFileSync('git', ['commit', '--no-verify', '-m', 'divergent'], { cwd: gitDir, stdio: 'ignore' });
+
+  const forcePush = spawnSync('git', ['push', '--force', 'origin', 'main'], {
+    cwd: gitDir,
+    encoding: 'utf8'
+  });
+  assert.notEqual(forcePush.status, 0, 'Force-push on main must fail');
+  assert.match(forcePush.stderr, /Prohibido ejecutar force-push/);
+
+  // Deleting main on remote is blocked by pre-push
+  const deleteMain = spawnSync('git', ['push', 'origin', '--delete', 'main'], {
+    cwd: gitDir,
+    encoding: 'utf8'
+  });
+  assert.notEqual(deleteMain.status, 0, 'Deleting main must fail');
+  assert.match(deleteMain.stderr, /Prohibido eliminar la rama protegida/);
 });
 
 test('init respects existing .husky and update preserves user AGENTS.md and changelog', (t) => {
