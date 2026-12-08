@@ -112,6 +112,19 @@ function detectPersistence(cwd, pkg) {
   return false;
 }
 
+const NODE_LOCKFILES = [
+  'package-lock.json',
+  'npm-shrinkwrap.json',
+  'pnpm-lock.yaml',
+  'yarn.lock',
+  'bun.lockb',
+  'bun.lock'
+];
+
+function detectNodeLockfile(cwd) {
+  return NODE_LOCKFILES.some((file) => fileExists(cwd, file));
+}
+
 export function detectProjectProfile(cwd) {
   const pkgPath = path.join(cwd, 'package.json');
   const pkg = fileExists(cwd, 'package.json') ? readJsonSafe(pkgPath) : null;
@@ -126,14 +139,21 @@ export function detectProjectProfile(cwd) {
   let typecheckCmd = '<comando typecheck o N/A>';
   let testCmd = '<comando tests>';
   let buildCmd = '<comando build o N/A>';
+  let packageManager = null;
+  let hasLockfile = false;
+  let pythonDepsFile = null;
+  const ciCommands = [];
 
   if (pkg) {
     stack = 'node';
     const pm = detectNodePackageManager(cwd);
+    packageManager = pm;
+    hasLockfile = detectNodeLockfile(cwd);
     const scripts = pkg.scripts && typeof pkg.scripts === 'object' ? pkg.scripts : {};
 
     if (scripts.lint) {
       lintCmd = formatNodeScript(pm, 'lint');
+      ciCommands.push({ name: 'Lint', run: lintCmd });
     } else if (scripts.format) {
       lintCmd = formatNodeScript(pm, 'format');
     } else {
@@ -142,24 +162,30 @@ export function detectProjectProfile(cwd) {
 
     if (scripts.typecheck) {
       typecheckCmd = formatNodeScript(pm, 'typecheck');
+      ciCommands.push({ name: 'Typecheck', run: typecheckCmd });
     } else if (scripts['type-check']) {
       typecheckCmd = formatNodeScript(pm, 'type-check');
+      ciCommands.push({ name: 'Typecheck', run: typecheckCmd });
     } else if (scripts.check) {
       typecheckCmd = formatNodeScript(pm, 'check');
+      ciCommands.push({ name: 'Typecheck', run: typecheckCmd });
     } else if (fileExists(cwd, 'tsconfig.json')) {
       typecheckCmd = pm === 'pnpm' ? 'pnpm exec tsc --noEmit' : 'npx tsc --noEmit';
+      ciCommands.push({ name: 'Typecheck', run: typecheckCmd });
     } else {
       typecheckCmd = 'N/A';
     }
 
     if (scripts.test) {
       testCmd = formatNodeScript(pm, 'test');
+      ciCommands.push({ name: 'Test', run: testCmd });
     } else {
       testCmd = 'node --test (o configurar suite de tests)';
     }
 
     if (scripts.build) {
       buildCmd = formatNodeScript(pm, 'build');
+      ciCommands.push({ name: 'Build', run: buildCmd });
     } else {
       buildCmd = 'N/A';
     }
@@ -169,18 +195,42 @@ export function detectProjectProfile(cwd) {
     typecheckCmd = 'mypy . (o N/A si no usa tipado estático)';
     testCmd = 'pytest';
     buildCmd = 'N/A';
+    pythonDepsFile = fileExists(cwd, 'requirements.txt') ? 'requirements.txt' : 'pyproject.toml';
+
+    const pyText = (
+      readTextSafe(path.join(cwd, 'pyproject.toml')) +
+      '\n' +
+      readTextSafe(path.join(cwd, 'requirements.txt'))
+    ).toLowerCase();
+    if (pyText.includes('ruff')) {
+      ciCommands.push({ name: 'Lint', run: 'ruff check .' });
+    }
+    if (pyText.includes('mypy')) {
+      ciCommands.push({ name: 'Typecheck', run: 'mypy .' });
+    }
+    ciCommands.push({ name: 'Test', run: 'pytest' });
   } else if (fileExists(cwd, 'go.mod')) {
     stack = 'go';
     lintCmd = 'go vet ./...';
     typecheckCmd = 'go build ./...';
     testCmd = 'go test ./...';
     buildCmd = 'go build ./...';
+    ciCommands.push(
+      { name: 'Vet', run: 'go vet ./...' },
+      { name: 'Test', run: 'go test ./...' },
+      { name: 'Build', run: 'go build ./...' }
+    );
   } else if (fileExists(cwd, 'Cargo.toml')) {
     stack = 'rust';
     lintCmd = 'cargo clippy --all-targets';
     typecheckCmd = 'cargo check';
     testCmd = 'cargo test';
     buildCmd = 'cargo build --release';
+    ciCommands.push(
+      { name: 'Clippy', run: 'cargo clippy --all-targets' },
+      { name: 'Test', run: 'cargo test' },
+      { name: 'Build', run: 'cargo build' }
+    );
   }
 
   const hasPersistence = detectPersistence(cwd, pkg);
@@ -207,6 +257,10 @@ export function detectProjectProfile(cwd) {
     buildCmd,
     devDb,
     prodDb,
-    seedGuard
+    seedGuard,
+    packageManager,
+    hasLockfile,
+    pythonDepsFile,
+    ciCommands
   };
 }

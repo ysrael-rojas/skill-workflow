@@ -51,7 +51,7 @@ function printHelp() {
   console.log(`${PACKAGE_NAME} v${PACKAGE_VERSION} — Contrato universal de desarrollo de software
 
 Uso:
-  skill-workflow <comando> [opciones]
+  skill-workflow <comando> [opciones]  (alias: swf)
 
 Comandos:
   install-global   Instala la Capa A global (always_on), la Skill y el hook
@@ -72,7 +72,7 @@ Opciones frecuentes:
   --force               Sobrescribe plantillas existentes en init
   --init-git            Inicializa Git con rama "main" si la carpeta no es repo
   --with-claude         Genera/actualiza también configuración para Claude Code
-  --with-github         Agrega plantilla de PR y workflow protector de main
+  --with-github         Agrega plantilla de PR, protect-main-source y ci.yml por stack
   --with-env            Genera .env.prod.example aunque no se detecte BD
   --no-hooks            No crea ni configura .githooks/ en init
   --no-hook             No registra hook SessionStart en install-global

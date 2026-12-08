@@ -1,11 +1,12 @@
 {
   "name": "skill-workflow",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Contrato universal de desarrollo de software instalable desde GitHub (CLI + Agent Skill + Git hooks)",
   "type": "module",
   "license": "MIT",
   "bin": {
-    "skill-workflow": "./bin/cli.mjs"
+    "skill-workflow": "./bin/cli.mjs",
+    "swf": "./bin/cli.mjs"
   },
   "engines": {
     "node": ">=18.0.0"

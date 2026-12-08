@@ -11,6 +11,7 @@ import {
   initGitRepo,
   inspectGitStatus
 } from '../git.mjs';
+import { renderCiWorkflow } from '../ci-template.mjs';
 import {
   normalizeLf,
   readContractContent,
@@ -208,6 +209,17 @@ export async function runInit(flags = {}, cwd = process.cwd()) {
       skipped.push('.github/workflows/protect-main-source.yml (ya existe)');
     } else {
       createdOrUpdated.push(`.github/workflows/protect-main-source.yml (${wfStatus})`);
+    }
+
+    const ciStatus = writeFileManaged(
+      path.join(cwd, '.github', 'workflows', 'ci.yml'),
+      normalizeLf(renderCiWorkflow(profile)),
+      { force, dryRun }
+    );
+    if (ciStatus === 'skipped') {
+      skipped.push('.github/workflows/ci.yml (ya existe)');
+    } else {
+      createdOrUpdated.push(`.github/workflows/ci.yml (${ciStatus})`);
     }
   }
 
