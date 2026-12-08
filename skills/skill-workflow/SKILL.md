@@ -1,0 +1,59 @@
+---
+name: skill-workflow
+description: "Trigger: skill-workflow, inicializar contrato, dev vs main, triage, release a main, verificar git y github. Aplica el contrato universal de desarrollo."
+license: MIT
+metadata:
+  author: "<tu-usuario>"
+  version: "1.0.0"
+---
+
+## Activation Contract
+
+Activate this skill when:
+- Initializing or auditing a repository under the universal software development contract (`skill-workflow`).
+- Checking Git initialization, `dev` vs `main` branch safety, or GitHub remote connection before starting work.
+- Executing a controlled release (`dev -> main`), emergency hotfix (`hotfix/* -> main -> dev`), or contract update prompt.
+
+Do not activate when the user explicitly overrides the branch policy for an external repository.
+
+## Hard Rules
+
+- Read `references/contract.md` when the full Layer A specification is needed.
+- Never commit or edit on `main`/`master`; develop on `dev` or short `feat/*`/`fix/*` branches from `dev`.
+- Never run `git push`, create a GitHub repo, or apply contract updates without explicit user confirmation.
+- If a newer `skill-workflow` version is detected, notify the user and ask before running `update` or `install-global`.
+- Classify every edit before touching files: if uncertain between micro-change and significant change, treat it as significant and get plan approval first.
+- Never run seeds or destructive resets against production databases, and never commit real `.env` secrets.
+
+## Decision Gates
+
+| Situation | Action |
+|---|---|
+| Newer version detected at session start | Inform user (`old -> new`) and ask whether to update before editing |
+| Folder is not a Git repository | Warn user; offer `git init -b main` + `dev` or proceed locally without Git |
+| Missing `origin` GitHub remote | Warn non-blockingly and show `gh repo create` / `git remote add` commands |
+| Active branch is `main` or `master` | Switch to `dev` (or create `dev` from `main` in own repo with commits) |
+| Micro-change (1–2 files, no DB/contract/deps/CI/auth impact) | Edit on `dev`, run minimal check, log in `docs/registro-cambios.md` without commit SHA |
+| Significant change (logic, DB, API, deps, CI/CD, env, >2 files, or doubt) | Read-only research -> questions -> written plan -> explicit approval -> implement on `dev` -> full verify |
+| Release `dev -> main` or emergency `hotfix/*` | Follow `references/release-checklist.md` |
+
+## Execution Steps
+
+1. Check for pending `skill-workflow` update notices; if one exists, inform the user and ask before proceeding.
+2. Run pre-edit checks: `git rev-parse --is-inside-work-tree`, `git branch --show-current`, and `git remote get-url origin`.
+3. If initializing or auditing a repo, prefer running `skill-workflow init` / `skill-workflow doctor` (or mirror Layer B `AGENTS.md`, `docs/registro-cambios.md`, and `.githooks/`).
+4. Execute triage (micro-change vs significant) and follow the corresponding protocol in `references/contract.md`.
+5. On completion, run project verification commands (`lint`, `typecheck`, `test`, `build`) and report exact results.
+
+## Output Contract
+
+Return:
+- Version/update status (and whether user approved updating).
+- Git and GitHub remote check results (`branch`, `origin` status).
+- Triage classification (`micro-cambio` or `cambio significativo`).
+- Files created/modified and verification commands executed with results.
+
+## References
+
+- `references/contract.md` — full Layer A universal governance contract.
+- `references/release-checklist.md` — `dev -> main` promotion and `hotfix/*` runbook.

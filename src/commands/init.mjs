@@ -1,0 +1,271 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  PACKAGE_VERSION,
+  resolveRepoSlug
+} from '../constants.mjs';
+import { detectProjectProfile } from '../detect.mjs';
+import {
+  configureHooksPath,
+  ensureDevBranch,
+  initGitRepo,
+  inspectGitStatus
+} from '../git.mjs';
+import {
+  normalizeLf,
+  readContractContent,
+  readTemplate,
+  renderTemplate
+} from '../templates.mjs';
+
+function writeFileManaged(filePath, content, { force = false, dryRun = false, alwaysOverwrite = false, executable = false } = {}) {
+  const exists = fs.existsSync(filePath);
+  if (exists && !force && !alwaysOverwrite) {
+    return 'skipped';
+  }
+  if (!dryRun) {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, content, 'utf8');
+    if (executable && process.platform !== 'win32') {
+      fs.chmodSync(filePath, 0o755);
+    }
+  }
+  return exists ? 'updated' : 'created';
+}
+
+export async function runInit(flags = {}, cwd = process.cwd()) {
+  const dryRun = Boolean(flags['dry-run']);
+  const force = Boolean(flags.force);
+  const initGit = Boolean(flags['init-git']);
+  const withClaude = Boolean(flags['with-claude']);
+  const withGithub = Boolean(flags['with-github']);
+  const withEnv = Boolean(flags['with-env']);
+  const noHooks = Boolean(flags['no-hooks']);
+  const repo = resolveRepoSlug(flags.repo);
+
+  const createdOrUpdated = [];
+  const skipped = [];
+  const warnings = [];
+
+  // 1. Verificar Git e inicializar si --init-git
+  let git = inspectGitStatus(cwd);
+  if (!git.gitAvailable) {
+    warnings.push('Git no está instalado o no está en PATH.');
+  } else if (!git.isRepo) {
+    if (initGit) {
+      if (!dryRun) {
+        const res = initGitRepo(cwd);
+        if (res.ok) {
+          createdOrUpdated.push('Git inicializado con rama principal "main"');
+          git = inspectGitStatus(cwd);
+        } else {
+          warnings.push(`No se pudo inicializar Git: ${res.stderr}`);
+        }
+      } else {
+        createdOrUpdated.push('[dry-run] Inicializaría Git con rama "main"');
+      }
+    } else {
+      warnings.push(
+        'Esta carpeta aún no tiene Git iniciado. Ejecuta "git init -b main" o vuelve a correr con "--init-git".'
+      );
+    }
+  }
+
+  // 2. Verificar/crear rama dev cuando ya hay commits
+  if (git.isRepo && !dryRun) {
+    const devResult = ensureDevBranch(cwd);
+    if (devResult.action === 'created') {
+      createdOrUpdated.push(
+        devResult.switched
+          ? 'Rama "dev" creada y activada'
+          : 'Rama "dev" creada desde HEAD'
+      );
+    } else if (devResult.action === 'switched') {
+      createdOrUpdated.push('Rama cambiada de "main" a "dev"');
+    } else if (devResult.action === 'pending-first-commit') {
+      warnings.push(
+        'El repo Git aún no tiene ningún commit. Haz un primer commit y luego ejecuta "git switch -c dev".'
+      );
+    } else if (devResult.action === 'error') {
+      warnings.push(`No se pudo preparar la rama dev: ${devResult.reason}`);
+    }
+  } else if (git.isRepo && dryRun && git.hasCommits && !git.hasDev) {
+    createdOrUpdated.push('[dry-run] Crearía rama "dev"');
+  }
+
+  // 3. Verificar conexión con GitHub
+  if (git.isRepo) {
+    if (!git.originUrl) {
+      warnings.push(
+        'No hay remoto "origin" configurado (GitHub). Sugerencia: "gh repo create <nombre> --private --source=. --remote=origin" o "git remote add origin <url>".'
+      );
+    } else if (!git.isGitHubOrigin) {
+      warnings.push(`El remoto "origin" (${git.originUrl}) no apunta a github.com.`);
+    }
+  }
+
+  // 4. Autodetectar perfil del proyecto
+  const profile = detectProjectProfile(cwd);
+
+  // 5. Escribir archivos gestionados y plantillas
+  const contractStatus = writeFileManaged(
+    path.join(cwd, '.agents', 'rules', 'contract.md'),
+    readContractContent(),
+    { dryRun, alwaysOverwrite: true }
+  );
+  createdOrUpdated.push(`.agents/rules/contract.md (${contractStatus})`);
+
+  const manifest = {
+    version: PACKAGE_VERSION,
+    repo,
+    stack: profile.stack,
+    hasPersistence: profile.hasPersistence,
+    updatedAt: new Date().toISOString()
+  };
+  const manifestStatus = writeFileManaged(
+    path.join(cwd, '.agents', 'skill-workflow.json'),
+    JSON.stringify(manifest, null, 2) + '\n',
+    { dryRun, alwaysOverwrite: true }
+  );
+  createdOrUpdated.push(`.agents/skill-workflow.json (${manifestStatus})`);
+
+  const agentsRendered = renderTemplate(readTemplate('AGENTS.md.tmpl'), {
+    PROJECT_NAME: profile.projectName,
+    CONTRACT_VERSION: PACKAGE_VERSION,
+    LINT_CMD: profile.lintCmd,
+    TYPECHECK_CMD: profile.typecheckCmd,
+    TEST_CMD: profile.testCmd,
+    BUILD_CMD: profile.buildCmd,
+    DEV_DB: profile.devDb,
+    PROD_DB: profile.prodDb,
+    SEED_GUARD: profile.seedGuard
+  });
+  const agentsStatus = writeFileManaged(path.join(cwd, 'AGENTS.md'), agentsRendered, {
+    force,
+    dryRun
+  });
+  if (agentsStatus === 'skipped') {
+    skipped.push('AGENTS.md (ya existe; usa --force para sobrescribir)');
+  } else {
+    createdOrUpdated.push(`AGENTS.md (${agentsStatus})`);
+  }
+
+  const logStatus = writeFileManaged(
+    path.join(cwd, 'docs', 'registro-cambios.md'),
+    readTemplate(path.join('docs', 'registro-cambios.md')),
+    { force, dryRun }
+  );
+  if (logStatus === 'skipped') {
+    skipped.push('docs/registro-cambios.md (ya existe)');
+  } else {
+    createdOrUpdated.push(`docs/registro-cambios.md (${logStatus})`);
+  }
+
+  if (withEnv || profile.hasPersistence) {
+    const envStatus = writeFileManaged(
+      path.join(cwd, '.env.prod.example'),
+      readTemplate('env.prod.example'),
+      { force, dryRun }
+    );
+    if (envStatus === 'skipped') {
+      skipped.push('.env.prod.example (ya existe)');
+    } else {
+      createdOrUpdated.push(`.env.prod.example (${envStatus})`);
+    }
+  }
+
+  if (withClaude) {
+    const claudeStatus = writeFileManaged(
+      path.join(cwd, 'CLAUDE.md'),
+      readTemplate('CLAUDE.md.tmpl'),
+      { force, dryRun }
+    );
+    if (claudeStatus === 'skipped') {
+      skipped.push('CLAUDE.md (ya existe)');
+    } else {
+      createdOrUpdated.push(`CLAUDE.md (${claudeStatus})`);
+    }
+  }
+
+  if (withGithub) {
+    const prTplStatus = writeFileManaged(
+      path.join(cwd, '.github', 'PULL_REQUEST_TEMPLATE.md'),
+      readTemplate(path.join('github', 'PULL_REQUEST_TEMPLATE.md')),
+      { force, dryRun }
+    );
+    if (prTplStatus === 'skipped') {
+      skipped.push('.github/PULL_REQUEST_TEMPLATE.md (ya existe)');
+    } else {
+      createdOrUpdated.push(`.github/PULL_REQUEST_TEMPLATE.md (${prTplStatus})`);
+    }
+
+    const wfStatus = writeFileManaged(
+      path.join(cwd, '.github', 'workflows', 'protect-main-source.yml'),
+      readTemplate(path.join('github', 'workflows', 'protect-main-source.yml')),
+      { force, dryRun }
+    );
+    if (wfStatus === 'skipped') {
+      skipped.push('.github/workflows/protect-main-source.yml (ya existe)');
+    } else {
+      createdOrUpdated.push(`.github/workflows/protect-main-source.yml (${wfStatus})`);
+    }
+  }
+
+  // 6. Git hooks locales (.githooks/)
+  if (!noHooks) {
+    const preCommit = normalizeLf(readTemplate(path.join('githooks', 'pre-commit')));
+    const prePush = normalizeLf(readTemplate(path.join('githooks', 'pre-push')));
+
+    const pcStatus = writeFileManaged(
+      path.join(cwd, '.githooks', 'pre-commit'),
+      preCommit,
+      { dryRun, alwaysOverwrite: true, executable: true }
+    );
+    const ppStatus = writeFileManaged(
+      path.join(cwd, '.githooks', 'pre-push'),
+      prePush,
+      { dryRun, alwaysOverwrite: true, executable: true }
+    );
+    createdOrUpdated.push(`.githooks/pre-commit (${pcStatus})`);
+    createdOrUpdated.push(`.githooks/pre-push (${ppStatus})`);
+
+    if (git.isRepo) {
+      if (git.hasHusky) {
+        warnings.push(
+          'Se detectó ".husky/" en el repo. No se modificó core.hooksPath para no romper tus hooks actuales; integra las reglas de .githooks/ manualmente si lo deseas.'
+        );
+      } else if (git.hooksPath && git.hooksPath !== '.githooks') {
+        warnings.push(
+          `El repo ya tiene core.hooksPath="${git.hooksPath}". No se sobrescribió; activa ".githooks" manualmente si quieres usar los hooks de skill-workflow.`
+        );
+      } else if (!dryRun) {
+        const cfg = configureHooksPath(cwd, '.githooks');
+        if (cfg.ok) {
+          createdOrUpdated.push('Git config core.hooksPath = .githooks');
+        } else {
+          warnings.push(`No se pudo configurar core.hooksPath: ${cfg.stderr}`);
+        }
+      } else {
+        createdOrUpdated.push('[dry-run] Configuraría git config core.hooksPath .githooks');
+      }
+    }
+  }
+
+  // Resumen
+  console.log(
+    dryRun
+      ? `[dry-run] Inicialización simulada de "${profile.projectName}" (stack: ${profile.stack})`
+      : `Proyecto "${profile.projectName}" inicializado con skill-workflow v${PACKAGE_VERSION} (stack: ${profile.stack}).`
+  );
+  for (const item of createdOrUpdated) {
+    console.log(`  [OK] ${item}`);
+  }
+  for (const item of skipped) {
+    console.log(`  [SKIP] ${item}`);
+  }
+  for (const warn of warnings) {
+    console.log(`  [WARN] ${warn}`);
+  }
+
+  return 0;
+}

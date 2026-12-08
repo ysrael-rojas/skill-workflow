@@ -1,0 +1,115 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { PACKAGE_VERSION, resolveRepoSlug } from '../constants.mjs';
+import {
+  normalizeLf,
+  readContractContent,
+  readTemplate
+} from '../templates.mjs';
+import { readJsonIfExists } from '../update-check.mjs';
+
+function writeManaged(filePath, content, dryRun, executable = false) {
+  const existed = fs.existsSync(filePath);
+  if (!dryRun) {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, content, 'utf8');
+    if (executable && process.platform !== 'win32') {
+      fs.chmodSync(filePath, 0o755);
+    }
+  }
+  return existed ? 'updated' : 'created';
+}
+
+export async function runUpdate(flags = {}, cwd = process.cwd()) {
+  const dryRun = Boolean(flags['dry-run']);
+  const manifestPath = path.join(cwd, '.agents', 'skill-workflow.json');
+  const existingManifest = readJsonIfExists(manifestPath);
+  const hasContractFile = fs.existsSync(path.join(cwd, '.agents', 'rules', 'contract.md'));
+
+  if (!existingManifest && !hasContractFile) {
+    console.log(
+      '[WARN] Este proyecto no tiene archivos locales de skill-workflow (.agents/skill-workflow.json).'
+    );
+    console.log(
+      '       Si trabajas solo con la instalación global, actualiza con "install-global". Para inicializar este repo, usa "init".'
+    );
+    return 1;
+  }
+
+  const prevVersion = existingManifest?.version || 'desconocida';
+  const repo = resolveRepoSlug(flags.repo || existingManifest?.repo);
+  const actions = [];
+
+  // 1. Actualizar Capa A local
+  const contractStatus = writeManaged(
+    path.join(cwd, '.agents', 'rules', 'contract.md'),
+    readContractContent(),
+    dryRun
+  );
+  actions.push(`.agents/rules/contract.md (${contractStatus})`);
+
+  // 2. Actualizar hooks si el proyecto usa .githooks/
+  if (fs.existsSync(path.join(cwd, '.githooks'))) {
+    const pcStatus = writeManaged(
+      path.join(cwd, '.githooks', 'pre-commit'),
+      normalizeLf(readTemplate(path.join('githooks', 'pre-commit'))),
+      dryRun,
+      true
+    );
+    const ppStatus = writeManaged(
+      path.join(cwd, '.githooks', 'pre-push'),
+      normalizeLf(readTemplate(path.join('githooks', 'pre-push'))),
+      dryRun,
+      true
+    );
+    actions.push(`.githooks/pre-commit (${pcStatus})`);
+    actions.push(`.githooks/pre-push (${ppStatus})`);
+  }
+
+  // 3. Actualizar plantillas de GitHub solo si ya fueron adoptadas
+  const prTemplatePath = path.join(cwd, '.github', 'PULL_REQUEST_TEMPLATE.md');
+  if (fs.existsSync(prTemplatePath)) {
+    const prStatus = writeManaged(
+      prTemplatePath,
+      readTemplate(path.join('github', 'PULL_REQUEST_TEMPLATE.md')),
+      dryRun
+    );
+    actions.push(`.github/PULL_REQUEST_TEMPLATE.md (${prStatus})`);
+  }
+
+  const wfPath = path.join(cwd, '.github', 'workflows', 'protect-main-source.yml');
+  if (fs.existsSync(wfPath)) {
+    const wfStatus = writeManaged(
+      wfPath,
+      readTemplate(path.join('github', 'workflows', 'protect-main-source.yml')),
+      dryRun
+    );
+    actions.push(`.github/workflows/protect-main-source.yml (${wfStatus})`);
+  }
+
+  // 4. Actualizar manifiesto .agents/skill-workflow.json
+  const nextManifest = {
+    ...(existingManifest || {}),
+    version: PACKAGE_VERSION,
+    repo,
+    updatedAt: new Date().toISOString()
+  };
+  writeManaged(
+    manifestPath,
+    JSON.stringify(nextManifest, null, 2) + '\n',
+    dryRun
+  );
+  actions.push(`.agents/skill-workflow.json (v${prevVersion} -> v${PACKAGE_VERSION})`);
+
+  console.log(
+    dryRun
+      ? `[dry-run] Actualización simulada del contrato (v${prevVersion} -> v${PACKAGE_VERSION}):`
+      : `Contrato actualizado en el proyecto (v${prevVersion} -> v${PACKAGE_VERSION}):`
+  );
+  for (const item of actions) {
+    console.log(`  [OK] ${item}`);
+  }
+  console.log('  [SAFE] Preservados sin cambios: AGENTS.md, docs/registro-cambios.md y .env.prod.example.');
+
+  return 0;
+}

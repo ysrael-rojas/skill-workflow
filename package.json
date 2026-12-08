@@ -1,0 +1,38 @@
+{
+  "name": "skill-workflow",
+  "version": "1.0.0",
+  "description": "Contrato universal de desarrollo de software instalable desde GitHub (CLI + Agent Skill + Git hooks)",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "skill-workflow": "./bin/cli.mjs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "templates/",
+    "skills/",
+    "CONTRACT.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/<tu-usuario>/skill-workflow.git"
+  },
+  "keywords": [
+    "ai-agents",
+    "antigravity",
+    "claude-code",
+    "workflow",
+    "git-hooks",
+    "skills",
+    "governance"
+  ]
+}

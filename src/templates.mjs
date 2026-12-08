@@ -1,0 +1,67 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  BLOCK_END_MARKER,
+  BLOCK_START_PREFIX,
+  PACKAGE_ROOT
+} from './constants.mjs';
+
+export function readContractContent() {
+  return fs.readFileSync(path.join(PACKAGE_ROOT, 'CONTRACT.md'), 'utf8');
+}
+
+export function readTemplate(relativePath) {
+  const fullPath = path.join(PACKAGE_ROOT, 'templates', relativePath);
+  return fs.readFileSync(fullPath, 'utf8');
+}
+
+export function renderTemplate(template, vars) {
+  let output = template;
+  for (const [key, value] of Object.entries(vars)) {
+    output = output.replaceAll(`{{${key}}}`, String(value));
+  }
+  return output;
+}
+
+export function normalizeLf(content) {
+  return content.replace(/\r\n/g, '\n');
+}
+
+export function upsertMarkedBlock(existingContent, blockBody, version) {
+  const startMarker = `${BLOCK_START_PREFIX} v${version} -->`;
+  const wrapped = `${startMarker}\n${blockBody.trimEnd()}\n${BLOCK_END_MARKER}`;
+
+  if (!existingContent || !existingContent.trim()) {
+    return `${wrapped}\n`;
+  }
+
+  const startRegex = /<!-- skill-workflow:start[^>]*-->/;
+  const startMatch = existingContent.match(startRegex);
+  const endIdx = existingContent.indexOf(BLOCK_END_MARKER);
+
+  if (startMatch && endIdx !== -1 && endIdx > startMatch.index) {
+    const before = existingContent.slice(0, startMatch.index).trimEnd();
+    const after = existingContent.slice(endIdx + BLOCK_END_MARKER.length).trimStart();
+    const parts = [];
+    if (before) parts.push(before);
+    parts.push(wrapped);
+    if (after) parts.push(after);
+    return `${parts.join('\n\n')}\n`;
+  }
+
+  return `${existingContent.trimEnd()}\n\n${wrapped}\n`;
+}
+
+export function copyDirRecursive(srcDir, destDir) {
+  fs.mkdirSync(destDir, { recursive: true });
+  const entries = fs.readdirSync(srcDir, { withFileTypes: true });
+  for (const entry of entries) {
+    const srcPath = path.join(srcDir, entry.name);
+    const destPath = path.join(destDir, entry.name);
+    if (entry.isDirectory()) {
+      copyDirRecursive(srcPath, destPath);
+    } else {
+      fs.copyFileSync(srcPath, destPath);
+    }
+  }
+}

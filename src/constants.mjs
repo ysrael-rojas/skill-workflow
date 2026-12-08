@@ -1,0 +1,76 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+export const PACKAGE_ROOT = path.resolve(__dirname, '..');
+
+function readPackageMeta() {
+  const pkgPath = path.join(PACKAGE_ROOT, 'package.json');
+  try {
+    return JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+  } catch {
+    return { name: 'skill-workflow', version: '1.0.0' };
+  }
+}
+
+const pkg = readPackageMeta();
+
+export const PACKAGE_NAME = pkg.name || 'skill-workflow';
+export const PACKAGE_VERSION = pkg.version || '1.0.0';
+
+export const PLACEHOLDER_OWNER = '<tu-usuario>';
+export const DEFAULT_REPO = `${PLACEHOLDER_OWNER}/skill-workflow`;
+
+export const UPDATE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+export const FETCH_TIMEOUT_MS = 2000;
+
+export const BLOCK_START_PREFIX = '<!-- skill-workflow:start';
+export const BLOCK_END_MARKER = '<!-- skill-workflow:end -->';
+
+export function resolveHomeDir(customHome) {
+  if (customHome && typeof customHome === 'string') {
+    return path.resolve(customHome);
+  }
+  if (process.env.SKILL_WORKFLOW_HOME) {
+    return path.resolve(process.env.SKILL_WORKFLOW_HOME);
+  }
+  return os.homedir();
+}
+
+export function resolveRepoSlug(repoOverride) {
+  if (repoOverride && typeof repoOverride === 'string' && repoOverride.trim()) {
+    return repoOverride.trim();
+  }
+  if (process.env.SKILL_WORKFLOW_REPO && process.env.SKILL_WORKFLOW_REPO.trim()) {
+    return process.env.SKILL_WORKFLOW_REPO.trim();
+  }
+  const repoUrl = pkg?.repository?.url;
+  if (typeof repoUrl === 'string') {
+    const match = repoUrl.match(/github\.com[:/]([^/]+\/[^/.]+)(?:\.git)?$/i);
+    if (match) {
+      return match[1];
+    }
+  }
+  return DEFAULT_REPO;
+}
+
+export function getGlobalPaths(homeDir) {
+  const home = resolveHomeDir(homeDir);
+  return {
+    home,
+    geminiConfigDir: path.join(home, '.gemini', 'config'),
+    geminiAgentsMd: path.join(home, '.gemini', 'config', 'AGENTS.md'),
+    geminiHooksJson: path.join(home, '.gemini', 'config', 'hooks.json'),
+    claudeDir: path.join(home, '.claude'),
+    claudeMd: path.join(home, '.claude', 'CLAUDE.md'),
+    globalSkillDir: path.join(home, '.agents', 'skills', 'skill-workflow'),
+    stateDir: path.join(home, '.skill-workflow'),
+    metaJson: path.join(home, '.skill-workflow', 'meta.json'),
+    updateCacheJson: path.join(home, '.skill-workflow', 'update-check.json'),
+    sessionStartHook: path.join(home, '.skill-workflow', 'session-start-hook.mjs')
+  };
+}
