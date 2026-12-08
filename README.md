@@ -59,10 +59,10 @@ Ejecuta este comando en tu terminal:
 npx --yes github:ysrael-rojas/skill-workflow#main install-global
 ```
 
-> *(Opcional)* Si quieres tener el comando corto `skill-workflow` disponible en cualquier carpeta sin escribir `npx github:...` cada vez:
+> *(Opcional)* Si quieres tener los comandos cortos `skill-workflow` o `swf` disponibles en cualquier carpeta sin escribir `npx github:...` cada vez:
 > ```bash
 > npm install -g github:ysrael-rojas/skill-workflow#main
-> skill-workflow install-global
+> skill-workflow install-global   # o: swf install-global
 > ```
 
 **¿Qué instala exactamente este paso en tu usuario (`~`)?**
@@ -93,7 +93,7 @@ npx --yes github:ysrael-rojas/skill-workflow#main init
 - `docs/registro-cambios.md` → tabla auditable para micro-cambios.
 - `.githooks/pre-commit` y `.githooks/pre-push` → bloquean commits directos y `force-push` sobre `main` (si ya usas Husky, avisa sin romperlo).
 - `.env.prod.example` → generado **solo** si el proyecto usa base de datos/persistencia (o si pasas `--with-env`).
-- *(Opcionales con flags)* `CLAUDE.md` (`--with-claude`), plantilla de PR y GitHub Action protector de `main` (`--with-github`).
+- *(Opcionales con flags)* `CLAUDE.md` (`--with-claude`), plantilla de PR, GitHub Action protector de `main` y `.github/workflows/ci.yml` adaptado al stack (`--with-github`).
 
 ---
 
@@ -184,7 +184,7 @@ Tanto los comandos `init` / `doctor` como la skill del agente revisan automátic
 | Qué quieres actualizar | Comando | Qué toca / qué protege |
 |---|---|---|
 | **Tu instalación global** (reglas, skill y hook para todos tus proyectos) | `npx --yes github:ysrael-rojas/skill-workflow#main install-global` | Actualiza Capa A global, skill y hook `SessionStart`. Respeta el resto de tus archivos en `~/.gemini/` y `~/.claude/`. |
-| **Un proyecto ya inicializado** (su copia local para equipo y hooks) | `npx --yes github:ysrael-rojas/skill-workflow#main update` | Actualiza `.agents/rules/contract.md`, `.githooks/*` y `.github/*` si existen. **Jamás toca `AGENTS.md`, `docs/registro-cambios.md` ni `.env.prod.example`.** |
+| **Un proyecto ya inicializado** (su copia local para equipo y hooks) | `npx --yes github:ysrael-rojas/skill-workflow#main update` | Actualiza `.agents/rules/contract.md`, `.githooks/*`, plantilla de PR y `protect-main-source.yml` si existen. **Jamás toca `AGENTS.md`, `docs/registro-cambios.md`, `.env.prod.example` ni `.github/workflows/ci.yml`.** |
 | **Comprobar manualmente si hay nueva versión** | `npx --yes github:ysrael-rojas/skill-workflow#main check-update --force-refresh` | Solo lectura: muestra versión de CLI, global, proyecto y GitHub. |
 
 ---
@@ -192,7 +192,7 @@ Tanto los comandos `init` / `doctor` como la skill del agente revisan automátic
 ## 9. Referencia completa de comandos CLI
 
 ```text
-skill-workflow <comando> [opciones]
+skill-workflow <comando> [opciones]   # o su alias corto: swf
 ```
 
 | Comando | Descripción | Opciones principales |
@@ -259,4 +259,4 @@ skill-workflow <comando> [opciones]
   No. Si estás offline, usa la caché local de 24 horas o la comparación entre versión del proyecto y versión global; si la red falla, termina silenciosamente con `{}` en menos de 2 segundos.
 
 - **¿Cómo protejo `main` también en el servidor de GitHub (y no solo en local)?**
-  En GitHub: **Settings → Branches → Add branch protection rule** para `main`: activa *Require a pull request before merging*, *Do not allow bypassing the above settings* y bloquea *force pushes*. Opcionalmente usa `init --with-github` para añadir un GitHub Action que rechace PRs hacia `main` que no vengan de `dev` o `hotfix/*`.
+  En GitHub: **Settings → Branches → Add branch protection rule** para `main`: activa *Require a pull request before merging*, *Do not allow bypassing the above settings* y bloquea *force pushes*. Opcionalmente usa `init --with-github` para añadir un GitHub Action que rechace PRs hacia `main` que no vengan de `dev` o `hotfix/*` y un `.github/workflows/ci.yml` adaptado a tu stack.

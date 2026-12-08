@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { PACKAGE_ROOT } from '../src/constants.mjs';
+import { PACKAGE_ROOT, PACKAGE_VERSION } from '../src/constants.mjs';
 
 const CLI_PATH = path.join(PACKAGE_ROOT, 'bin', 'cli.mjs');
 
@@ -60,6 +60,11 @@ test('CONTRACT.md matches skills/skill-workflow/references/contract.md and SKILL
   ]) {
     assert.ok(skillMd.includes(section), `Missing section: ${section}`);
   }
+
+  const pkg = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8'));
+  assert.equal(pkg.version, '1.1.0');
+  assert.equal(pkg.bin['skill-workflow'], './bin/cli.mjs');
+  assert.equal(pkg.bin.swf, './bin/cli.mjs');
 });
 
 test('install-global writes global config idempotently and merges hooks.json safely', (t) => {
@@ -81,7 +86,10 @@ test('install-global writes global config idempotently and merges hooks.json saf
   const agentsContent = fs.readFileSync(path.join(geminiDir, 'AGENTS.md'), 'utf8');
   assert.match(agentsContent, /# Mis reglas previas/);
   assert.match(agentsContent, /No borrar esto\./);
-  assert.match(agentsContent, /<!-- skill-workflow:start v1\.0\.0 -->/);
+  assert.equal(
+    agentsContent.includes(`<!-- skill-workflow:start v${PACKAGE_VERSION} -->`),
+    true
+  );
 
   const hooksJson = JSON.parse(fs.readFileSync(path.join(geminiDir, 'hooks.json'), 'utf8'));
   assert.ok(hooksJson['existing-hook'], 'Existing hook must be preserved');
@@ -145,6 +153,15 @@ test('init handles non-git folder and --init-git, plus full git repo with dev br
   assert.equal(fs.existsSync(path.join(gitDir, '.env.prod.example')), false);
   assert.ok(fs.existsSync(path.join(gitDir, 'CLAUDE.md')));
   assert.ok(fs.existsSync(path.join(gitDir, '.github', 'PULL_REQUEST_TEMPLATE.md')));
+  assert.ok(fs.existsSync(path.join(gitDir, '.github', 'workflows', 'protect-main-source.yml')));
+  const ciPath = path.join(gitDir, '.github', 'workflows', 'ci.yml');
+  assert.ok(fs.existsSync(ciPath));
+  const ciRaw = fs.readFileSync(ciPath, 'utf8');
+  assert.equal(ciRaw.includes('\r\n'), false, 'ci.yml must use LF line endings');
+  assert.match(ciRaw, /run: npm install/);
+  assert.match(ciRaw, /run: npm run lint/);
+  assert.match(ciRaw, /run: npm test/);
+  assert.doesNotMatch(ciRaw, /cache: 'npm'/);
 
   // Verify pre-commit, pre-push, and .gitattributes use LF and expected rules + core.hooksPath
   const preCommitRaw = fs.readFileSync(path.join(gitDir, '.githooks', 'pre-commit'), 'utf8');
@@ -344,11 +361,14 @@ test('init respects existing .husky and update preserves user AGENTS.md and chan
   });
   assert.notEqual(hooksPath.stdout.trim(), '.githooks');
 
-  // Customize AGENTS.md, registro-cambios.md, and stale contract version
+  // Customize AGENTS.md, registro-cambios.md, ci.yml, and stale contract version
   const customAgents = '# Mi perfil personalizado\nNo sobrescribir.\n';
   const customLog = '# Log propio\n| 2026-12-08 | dev | test | ok | a.txt |\n';
+  const customCi = 'name: Custom CI\non: [push]\njobs:\n  custom:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo keep\n';
   fs.writeFileSync(path.join(dir, 'AGENTS.md'), customAgents, 'utf8');
   fs.writeFileSync(path.join(dir, 'docs', 'registro-cambios.md'), customLog, 'utf8');
+  fs.mkdirSync(path.join(dir, '.github', 'workflows'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.github', 'workflows', 'ci.yml'), customCi, 'utf8');
   fs.writeFileSync(
     path.join(dir, '.agents', 'skill-workflow.json'),
     JSON.stringify({ version: '0.5.0', repo: '<tu-usuario>/skill-workflow' }),
@@ -358,9 +378,10 @@ test('init respects existing .husky and update preserves user AGENTS.md and chan
 
   const updateRes = runCli(['update', '--home', homeDir], dir);
   assert.equal(updateRes.status, 0, updateRes.stderr);
-  assert.match(updateRes.stdout, /v0\.5\.0 -> v1\.0\.0/);
+  assert.equal(updateRes.stdout.includes(`v0.5.0 -> v${PACKAGE_VERSION}`), true);
 
   assert.equal(fs.readFileSync(path.join(dir, 'AGENTS.md'), 'utf8'), customAgents);
   assert.equal(fs.readFileSync(path.join(dir, 'docs', 'registro-cambios.md'), 'utf8'), customLog);
+  assert.equal(fs.readFileSync(path.join(dir, '.github', 'workflows', 'ci.yml'), 'utf8'), customCi);
   assert.match(fs.readFileSync(path.join(dir, '.agents', 'rules', 'contract.md'), 'utf8'), /Contrato Universal/);
 });

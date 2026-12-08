@@ -115,7 +115,7 @@ export async function runUpdate(flags = {}, cwd = process.cwd()) {
   for (const item of actions) {
     console.log(`  [OK] ${item}`);
   }
-  console.log('  [SAFE] Preservados sin cambios: AGENTS.md, docs/registro-cambios.md y .env.prod.example.');
+  console.log('  [SAFE] Preservados sin cambios: AGENTS.md, docs/registro-cambios.md, .env.prod.example y .github/workflows/ci.yml.');
 
   return 0;
 }
