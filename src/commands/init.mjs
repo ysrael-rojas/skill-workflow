@@ -215,6 +215,7 @@ export async function runInit(flags = {}, cwd = process.cwd()) {
   if (!noHooks) {
     const preCommit = normalizeLf(readTemplate(path.join('githooks', 'pre-commit')));
     const prePush = normalizeLf(readTemplate(path.join('githooks', 'pre-push')));
+    const hooksGitAttributes = normalizeLf(readTemplate(path.join('githooks', '.gitattributes')));
 
     const pcStatus = writeFileManaged(
       path.join(cwd, '.githooks', 'pre-commit'),
@@ -226,8 +227,14 @@ export async function runInit(flags = {}, cwd = process.cwd()) {
       prePush,
       { dryRun, alwaysOverwrite: true, executable: true }
     );
+    const gaStatus = writeFileManaged(
+      path.join(cwd, '.githooks', '.gitattributes'),
+      hooksGitAttributes,
+      { dryRun, alwaysOverwrite: true }
+    );
     createdOrUpdated.push(`.githooks/pre-commit (${pcStatus})`);
     createdOrUpdated.push(`.githooks/pre-push (${ppStatus})`);
+    createdOrUpdated.push(`.githooks/.gitattributes (${gaStatus})`);
 
     if (git.isRepo) {
       if (git.hasHusky) {
@@ -265,6 +272,10 @@ export async function runInit(flags = {}, cwd = process.cwd()) {
   }
   for (const warn of warnings) {
     console.log(`  [WARN] ${warn}`);
+  }
+  if (!noHooks && git.isRepo && !git.hasHusky && (!git.hooksPath || git.hooksPath === '.githooks')) {
+    console.log('');
+    console.log('Siguiente paso recomendado: haz commit de estos archivos en "dev" y fusiónalos en "main" para que .githooks/ proteja ambas ramas.');
   }
 
   return 0;

@@ -188,7 +188,7 @@ async function main() {
     process.env.SKILL_WORKFLOW_REPO ||
     projectManifest?.repo ||
     meta?.repo ||
-    `${PLACEHOLDER_OWNER}/skill-workflow`;
+    'ysrael-rojas/skill-workflow';
 
   const globalVersion = meta?.version || null;
   const projectVersion = projectManifest?.version || null;

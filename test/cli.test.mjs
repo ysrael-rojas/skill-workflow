@@ -146,11 +146,13 @@ test('init handles non-git folder and --init-git, plus full git repo with dev br
   assert.ok(fs.existsSync(path.join(gitDir, 'CLAUDE.md')));
   assert.ok(fs.existsSync(path.join(gitDir, '.github', 'PULL_REQUEST_TEMPLATE.md')));
 
-  // Verify pre-commit and pre-push use LF and expected rules + core.hooksPath
+  // Verify pre-commit, pre-push, and .gitattributes use LF and expected rules + core.hooksPath
   const preCommitRaw = fs.readFileSync(path.join(gitDir, '.githooks', 'pre-commit'), 'utf8');
   const prePushRaw = fs.readFileSync(path.join(gitDir, '.githooks', 'pre-push'), 'utf8');
+  const hooksAttrRaw = fs.readFileSync(path.join(gitDir, '.githooks', '.gitattributes'), 'utf8');
   assert.equal(preCommitRaw.includes('\r\n'), false, 'pre-commit must use LF line endings');
   assert.equal(prePushRaw.includes('\r\n'), false, 'pre-push must use LF line endings');
+  assert.match(hooksAttrRaw, /eol=lf/);
   assert.match(preCommitRaw, /Prohibido hacer commits directos/);
   assert.match(preCommitRaw, /branch 'dev'/);
   assert.match(preCommitRaw, /branch 'hotfix\//);
@@ -202,12 +204,20 @@ test('pre-commit hook blocks direct commits on main and allows dev + merge from 
   const initRes = runCli(['init', '--home', homeDir], gitDir);
   assert.equal(initRes.status, 0, initRes.stderr);
 
-  // Commit in dev succeeds
+  // Step 1-2: Commit the adoption in dev so .githooks/ is tracked
   execFileSync('git', ['add', '.'], { cwd: gitDir });
   execFileSync('git', ['commit', '-m', 'chore: adopt skill-workflow'], { cwd: gitDir, stdio: 'ignore' });
 
-  // Direct commit in main must be blocked by pre-commit hook
+  // Step 3: Merge dev into main so .githooks/ exists on main
   execFileSync('git', ['switch', 'main'], { cwd: gitDir, stdio: 'ignore' });
+  const initialMerge = spawnSync('git', ['merge', '--no-ff', 'dev', '-m', "Merge branch 'dev'"], {
+    cwd: gitDir,
+    encoding: 'utf8'
+  });
+  assert.equal(initialMerge.status, 0, initialMerge.stderr);
+  assert.ok(fs.existsSync(path.join(gitDir, '.githooks', 'pre-commit')));
+
+  // Step 4: Direct commit in main must be blocked by pre-commit hook
   fs.writeFileSync(path.join(gitDir, 'forbidden.txt'), 'oops\n', 'utf8');
   execFileSync('git', ['add', 'forbidden.txt'], { cwd: gitDir });
   const commitOnMain = spawnSync('git', ['commit', '-m', 'direct on main'], {
@@ -217,13 +227,21 @@ test('pre-commit hook blocks direct commits on main and allows dev + merge from 
   assert.notEqual(commitOnMain.status, 0, 'Direct commit on main must fail');
   assert.match(commitOnMain.stderr, /Prohibido hacer commits directos/);
 
-  // Clean staged forbidden file and verify controlled merge from dev succeeds
+  // Step 5: Clean staged forbidden file, create and commit a feature on dev
   execFileSync('git', ['reset', '--hard', 'HEAD'], { cwd: gitDir, stdio: 'ignore' });
-  const mergeFromDev = spawnSync('git', ['merge', '--no-ff', 'dev', '-m', "Merge branch 'dev'"], {
+  execFileSync('git', ['switch', 'dev'], { cwd: gitDir, stdio: 'ignore' });
+  fs.writeFileSync(path.join(gitDir, 'feature.txt'), 'ok\n', 'utf8');
+  execFileSync('git', ['add', 'feature.txt'], { cwd: gitDir });
+  execFileSync('git', ['commit', '-m', 'feat: add feature on dev'], { cwd: gitDir, stdio: 'ignore' });
+
+  // Step 6: Merge dev into main with --no-commit + commit --no-edit to exercise MERGE_HEAD + MERGE_MSG
+  execFileSync('git', ['switch', 'main'], { cwd: gitDir, stdio: 'ignore' });
+  execFileSync('git', ['merge', '--no-ff', '--no-commit', 'dev'], { cwd: gitDir, stdio: 'ignore' });
+  const mergeCommit = spawnSync('git', ['commit', '--no-edit'], {
     cwd: gitDir,
     encoding: 'utf8'
   });
-  assert.equal(mergeFromDev.status, 0, mergeFromDev.stderr);
+  assert.equal(mergeCommit.status, 0, mergeCommit.stderr);
 });
 
 test('init respects existing .husky and update preserves user AGENTS.md and changelog', (t) => {

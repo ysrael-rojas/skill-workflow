@@ -3,7 +3,7 @@ name: skill-workflow
 description: "Trigger: skill-workflow, inicializar contrato, dev vs main, triage, release a main, verificar git y github. Aplica el contrato universal de desarrollo."
 license: MIT
 metadata:
-  author: "<tu-usuario>"
+  author: "ysrael-rojas"
   version: "1.0.0"
 ---
 

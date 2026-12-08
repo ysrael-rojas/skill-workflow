@@ -23,7 +23,7 @@ export const PACKAGE_NAME = pkg.name || 'skill-workflow';
 export const PACKAGE_VERSION = pkg.version || '1.0.0';
 
 export const PLACEHOLDER_OWNER = '<tu-usuario>';
-export const DEFAULT_REPO = `${PLACEHOLDER_OWNER}/skill-workflow`;
+export const DEFAULT_REPO = 'ysrael-rojas/skill-workflow';
 
 export const UPDATE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 export const FETCH_TIMEOUT_MS = 2000;
