@@ -53,16 +53,16 @@ Cuando trabajas con agentes de IA en varios repositorios a la vez, suelen repeti
 
 ### Paso 1 — Instalación global única en tu computadora (obligatorio, 1 sola vez)
 
-Ejecuta este comando en tu terminal (reemplaza `<tu-usuario>` por tu usuario real de GitHub):
+Ejecuta este comando en tu terminal:
 
 ```bash
-npx --yes github:<tu-usuario>/skill-workflow#main install-global --repo <tu-usuario>/skill-workflow
+npx --yes github:ysrael-rojas/skill-workflow#main install-global
 ```
 
 > *(Opcional)* Si quieres tener el comando corto `skill-workflow` disponible en cualquier carpeta sin escribir `npx github:...` cada vez:
 > ```bash
-> npm install -g github:<tu-usuario>/skill-workflow#main
-> skill-workflow install-global --repo <tu-usuario>/skill-workflow
+> npm install -g github:ysrael-rojas/skill-workflow#main
+> skill-workflow install-global
 > ```
 
 **¿Qué instala exactamente este paso en tu usuario (`~`)?**
@@ -81,7 +81,7 @@ npx --yes github:<tu-usuario>/skill-workflow#main install-global --repo <tu-usua
 Cuando quieras que un repositorio concreto tenga **candados reales en Git**, perfil autodetectado y registro auditable compartido con tu equipo, entra a la carpeta del proyecto y corre:
 
 ```bash
-npx --yes github:<tu-usuario>/skill-workflow#main init
+npx --yes github:ysrael-rojas/skill-workflow#main init
 ```
 
 *(Si la carpeta aún no tiene Git, puedes añadir `--init-git` para crear el repo con rama `main`.)*
@@ -183,9 +183,9 @@ Tanto los comandos `init` / `doctor` como la skill del agente revisan automátic
 
 | Qué quieres actualizar | Comando | Qué toca / qué protege |
 |---|---|---|
-| **Tu instalación global** (reglas, skill y hook para todos tus proyectos) | `npx --yes github:<tu-usuario>/skill-workflow#main install-global` | Actualiza Capa A global, skill y hook `SessionStart`. Respeta el resto de tus archivos en `~/.gemini/` y `~/.claude/`. |
-| **Un proyecto ya inicializado** (su copia local para equipo y hooks) | `npx --yes github:<tu-usuario>/skill-workflow#main update` | Actualiza `.agents/rules/contract.md`, `.githooks/*` y `.github/*` si existen. **Jamás toca `AGENTS.md`, `docs/registro-cambios.md` ni `.env.prod.example`.** |
-| **Comprobar manualmente si hay nueva versión** | `npx --yes github:<tu-usuario>/skill-workflow#main check-update --force-refresh` | Solo lectura: muestra versión de CLI, global, proyecto y GitHub. |
+| **Tu instalación global** (reglas, skill y hook para todos tus proyectos) | `npx --yes github:ysrael-rojas/skill-workflow#main install-global` | Actualiza Capa A global, skill y hook `SessionStart`. Respeta el resto de tus archivos en `~/.gemini/` y `~/.claude/`. |
+| **Un proyecto ya inicializado** (su copia local para equipo y hooks) | `npx --yes github:ysrael-rojas/skill-workflow#main update` | Actualiza `.agents/rules/contract.md`, `.githooks/*` y `.github/*` si existen. **Jamás toca `AGENTS.md`, `docs/registro-cambios.md` ni `.env.prod.example`.** |
+| **Comprobar manualmente si hay nueva versión** | `npx --yes github:ysrael-rojas/skill-workflow#main check-update --force-refresh` | Solo lectura: muestra versión de CLI, global, proyecto y GitHub. |
 
 ---
 
@@ -212,17 +212,18 @@ skill-workflow <comando> [opciones]
 - **Claude Code:** pasa `--with-claude` en `install-global` (escribe `~/.claude/CLAUDE.md`) o en `init` (crea `CLAUDE.md` con `@AGENTS.md` para no duplicar reglas).
 - **Instalación estándar de Skill vía Skills CLI (`skills.sh`):**
   ```bash
-  npx skills add <tu-usuario>/skill-workflow -g -y
+  npx skills add ysrael-rojas/skill-workflow -g -y
   ```
   Esto instala la skill `skills/skill-workflow/` en cualquier agente compatible con el estándar abierto de Agent Skills (Antigravity, Claude Code, OpenCode, Cursor, etc.).
 
 ---
 
-## 11. Cómo publicar este repositorio en tu cuenta de GitHub
+## 11. Cómo publicar este repositorio en tu cuenta de GitHub (si haces un fork)
 
-1. **Reemplaza el placeholder `<tu-usuario>`** por tu usuario u organización real de GitHub en:
+1. **Reemplaza `ysrael-rojas`** por tu usuario u organización real de GitHub en:
    - [package.json](package.json) (`repository.url`)
-   - [src/constants.mjs](src/constants.mjs) (`PLACEHOLDER_OWNER` / `DEFAULT_REPO`, o mantenlo como default y pasa `--repo <tu-usuario>/skill-workflow` — lo más cómodo para ti es poner tu usuario real en `package.json` y `src/constants.mjs`)
+   - [src/constants.mjs](src/constants.mjs) (`DEFAULT_REPO`, o pasa `--repo <tu-usuario>/skill-workflow` al instalar)
+   - [src/hooks/session-start-hook.mjs](src/hooks/session-start-hook.mjs) (fallback de `repo`)
    - [skills/skill-workflow/SKILL.md](skills/skill-workflow/SKILL.md) (`metadata.author`)
    - Este [README.md](README.md)
 2. **Verifica que todas las pruebas pasan:**

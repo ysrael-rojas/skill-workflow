@@ -62,8 +62,14 @@ export async function runUpdate(flags = {}, cwd = process.cwd()) {
       dryRun,
       true
     );
+    const gaStatus = writeManaged(
+      path.join(cwd, '.githooks', '.gitattributes'),
+      normalizeLf(readTemplate(path.join('githooks', '.gitattributes'))),
+      dryRun
+    );
     actions.push(`.githooks/pre-commit (${pcStatus})`);
     actions.push(`.githooks/pre-push (${ppStatus})`);
+    actions.push(`.githooks/.gitattributes (${gaStatus})`);
   }
 
   // 3. Actualizar plantillas de GitHub solo si ya fueron adoptadas
