@@ -55,12 +55,15 @@ export async function runInstallGlobal(flags = {}) {
     actions.push(`Regla global Claude Code actualizada: ${paths.claudeMd}`);
   }
 
-  // 3. Skill global en ~/.agents/skills/skill-workflow/
+  // 3. Skill global en ~/.gemini/config/skills/skill-workflow/ (Antigravity App/IDE/CLI)
+  //    y en ~/.agents/skills/skill-workflow/ (compatibilidad multi-agente)
   const srcSkillDir = path.join(PACKAGE_ROOT, 'skills', 'skill-workflow');
   if (!dryRun) {
+    copyDirRecursive(srcSkillDir, paths.geminiSkillDir);
     copyDirRecursive(srcSkillDir, paths.globalSkillDir);
   }
-  actions.push(`Skill global instalada: ${paths.globalSkillDir}`);
+  actions.push(`Skill global Antigravity instalada: ${paths.geminiSkillDir}`);
+  actions.push(`Skill global multi-agente instalada: ${paths.globalSkillDir}`);
 
   // 4. Hook autocontenido y meta.json en ~/.skill-workflow/
   const srcHookPath = path.join(PACKAGE_ROOT, 'src', 'hooks', 'session-start-hook.mjs');

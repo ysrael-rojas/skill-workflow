@@ -62,7 +62,7 @@ test('CONTRACT.md matches skills/skill-workflow/references/contract.md and SKILL
   }
 
   const pkg = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '1.2.0');
+  assert.equal(pkg.version, '1.2.1');
   assert.equal(pkg.bin['skill-workflow'], './bin/cli.mjs');
   assert.equal(pkg.bin.swf, './bin/cli.mjs');
   assert.ok(fs.existsSync(path.join(PACKAGE_ROOT, 'skills', 'skill-workflow', 'references', 'commands.md')));
@@ -99,6 +99,12 @@ test('install-global writes global config idempotently and merges hooks.json saf
   assert.ok(!hooksJson['skill-workflow-update-check'].SessionStart[0].command.includes('\\'));
 
   assert.ok(fs.existsSync(path.join(homeDir, '.claude', 'CLAUDE.md')));
+  assert.ok(fs.existsSync(path.join(homeDir, '.gemini', 'config', 'skills', 'skill-workflow', 'SKILL.md')));
+  assert.ok(
+    fs.existsSync(
+      path.join(homeDir, '.gemini', 'config', 'skills', 'skill-workflow', 'references', 'commands.md')
+    )
+  );
   assert.ok(fs.existsSync(path.join(homeDir, '.agents', 'skills', 'skill-workflow', 'SKILL.md')));
   assert.ok(fs.existsSync(path.join(homeDir, '.skill-workflow', 'session-start-hook.mjs')));
 
@@ -189,7 +195,15 @@ test('init handles non-git folder and --init-git, plus full git repo with dev br
   assert.match(doctorRes.stdout, /\[OK\] branch-dev/);
   assert.match(doctorRes.stdout, /\[OK\] git-hooks/);
   assert.match(doctorRes.stdout, /\[OK\] git-guide/);
+  assert.match(doctorRes.stdout, /\[(OK|WARN)\] global-skill/);
   assert.match(doctorRes.stdout, /\[WARN\] github-remote/);
+
+  // After install-global in homeDir, doctor reports [OK] global-skill
+  const globalRes = runCli(['install-global', '--home', homeDir], gitDir);
+  assert.equal(globalRes.status, 0, globalRes.stderr);
+  const doctorAfterGlobal = runCli(['doctor', '--home', homeDir], gitDir);
+  assert.equal(doctorAfterGlobal.status, 0, doctorAfterGlobal.stdout);
+  assert.match(doctorAfterGlobal.stdout, /\[OK\] global-skill/);
 
   const manifestAfterInit = JSON.parse(
     fs.readFileSync(path.join(gitDir, '.agents', 'skill-workflow.json'), 'utf8')
