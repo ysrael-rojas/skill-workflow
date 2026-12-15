@@ -67,6 +67,7 @@ export function getGlobalPaths(homeDir) {
     geminiHooksJson: path.join(home, '.gemini', 'config', 'hooks.json'),
     claudeDir: path.join(home, '.claude'),
     claudeMd: path.join(home, '.claude', 'CLAUDE.md'),
+    geminiSkillDir: path.join(home, '.gemini', 'config', 'skills', 'skill-workflow'),
     globalSkillDir: path.join(home, '.agents', 'skills', 'skill-workflow'),
     stateDir: path.join(home, '.skill-workflow'),
     metaJson: path.join(home, '.skill-workflow', 'meta.json'),

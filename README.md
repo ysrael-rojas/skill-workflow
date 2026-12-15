@@ -68,7 +68,7 @@ npx --yes github:ysrael-rojas/skill-workflow#main install-global
 **¿Qué instala exactamente este paso en tu usuario (`~`)?**
 - `~/.gemini/config/AGENTS.md` → inserta/actualiza la **Capa A** dentro de marcadores seguros (`<!-- skill-workflow:start -->`), sin borrar tus reglas personales previas.
 - `~/.claude/CLAUDE.md` → se actualiza automáticamente si usas Claude Code (o si pasas `--with-claude`).
-- `~/.agents/skills/skill-workflow/` → instala la **Agent Skill** completa con sus guías en `references/`.
+- `~/.gemini/config/skills/skill-workflow/` y `~/.agents/skills/skill-workflow/` → instala la **Agent Skill** completa con sus guías en `references/` para descubrimiento nativo en Antigravity (App, IDE, CLI) y compatibilidad multi-agente.
 - `~/.skill-workflow/session-start-hook.mjs` y `meta.json` → script autocontenido de detección de versiones.
 - `~/.gemini/config/hooks.json` → registra el hook `SessionStart` preservando cualquier otro hook que ya tuvieras.
 
@@ -211,7 +211,7 @@ skill-workflow <comando> [opciones]   # o su alias corto: swf
 
 ## 10. Compatibilidad multi-agente (`npx skills add` y `CLAUDE.md`)
 
-- **Antigravity (CLI / IDE):** usa `~/.gemini/config/AGENTS.md` (regla `always_on`), `~/.gemini/config/hooks.json` (`SessionStart`) y `.agents/rules/contract.md` + `~/.agents/skills/skill-workflow/`.
+- **Antigravity (App / IDE / CLI):** usa `~/.gemini/config/AGENTS.md` (regla `always_on`), `~/.gemini/config/hooks.json` (`SessionStart`), `~/.gemini/config/skills/skill-workflow/` (skill global) y `.agents/rules/contract.md` + `~/.agents/skills/skill-workflow/`.
 - **Claude Code:** pasa `--with-claude` en `install-global` (escribe `~/.claude/CLAUDE.md`) o en `init` (crea `CLAUDE.md` con `@AGENTS.md` para no duplicar reglas).
 - **Instalación estándar de Skill vía Skills CLI (`skills.sh`):**
   ```bash

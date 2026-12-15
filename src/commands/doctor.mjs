@@ -107,7 +107,23 @@ export async function runDoctor(flags = {}, cwd = process.cwd()) {
     );
   }
 
-  // 7. Versiones y Hook SessionStart
+  // 7. Skill global (Antigravity App + multi-agente)
+  const hasGeminiSkill = fs.existsSync(path.join(paths.geminiSkillDir, 'SKILL.md'));
+  const hasAgentsSkill = fs.existsSync(path.join(paths.globalSkillDir, 'SKILL.md'));
+  if (hasGeminiSkill && hasAgentsSkill) {
+    add('OK', 'global-skill', 'Skill global instalada en ~/.gemini/config/skills/ y ~/.agents/skills/.');
+  } else if (hasGeminiSkill || hasAgentsSkill) {
+    const missing = hasGeminiSkill ? '~/.agents/skills/skill-workflow/' : '~/.gemini/config/skills/skill-workflow/';
+    add(
+      'WARN',
+      'global-skill',
+      `Falta copia global de la skill en ${missing}. Ejecuta "install-global" para cobertura completa en Antigravity App y multi-agente.`
+    );
+  } else {
+    add('WARN', 'global-skill', 'Skill global no instalada (ejecuta "install-global").');
+  }
+
+  // 8. Versiones y Hook SessionStart
   const hasGlobalHook = fs.existsSync(paths.sessionStartHook);
   if (hasGlobalHook) {
     add('OK', 'auto-update-hook', 'Hook global SessionStart instalado.');
