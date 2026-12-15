@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getGlobalPaths } from '../constants.mjs';
 import { inspectGitStatus } from '../git.mjs';
-import { checkForUpdates } from '../update-check.mjs';
+import { checkForUpdates, readJsonIfExists } from '../update-check.mjs';
 
 export async function runDoctor(flags = {}, cwd = process.cwd()) {
   const jsonOutput = Boolean(flags.json);
@@ -95,7 +95,19 @@ export async function runDoctor(flags = {}, cwd = process.cwd()) {
     }
   }
 
-  // 6. Versiones y Hook SessionStart
+  // 6. Modo guía Git/PR
+  const projectManifest = readJsonIfExists(path.join(cwd, '.agents', 'skill-workflow.json'));
+  if (projectManifest?.gitGuide === true) {
+    add('OK', 'git-guide', 'Modo guía Git activo (gitGuide: true).');
+  } else {
+    add(
+      'OK',
+      'git-guide',
+      'Modo guía Git apagado por defecto (activa con "swf guide on" o usa "swf guide" bajo demanda).'
+    );
+  }
+
+  // 7. Versiones y Hook SessionStart
   const hasGlobalHook = fs.existsSync(paths.sessionStartHook);
   if (hasGlobalHook) {
     add('OK', 'auto-update-hook', 'Hook global SessionStart instalado.');

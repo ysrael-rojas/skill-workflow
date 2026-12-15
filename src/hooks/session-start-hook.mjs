@@ -194,10 +194,11 @@ async function main() {
   const projectVersion = projectManifest?.version || null;
   const remoteVersion = await resolveRemoteVersion(homeDir, repo);
 
-  const notices = [];
+  const updateNotices = [];
+  const gitNotices = [];
 
   if (globalVersion && remoteVersion && compareSemver(remoteVersion, globalVersion) > 0) {
-    notices.push(
+    updateNotices.push(
       `Hay una nueva versión global de skill-workflow en GitHub (${repo}): v${globalVersion} -> v${remoteVersion}.`
     );
   }
@@ -207,7 +208,7 @@ async function main() {
     .sort((a, b) => compareSemver(b, a))[0];
 
   if (projectVersion && targetVersion && compareSemver(targetVersion, projectVersion) > 0) {
-    notices.push(
+    updateNotices.push(
       `Este proyecto usa skill-workflow v${projectVersion}, pero está disponible v${targetVersion}.`
     );
   }
@@ -215,22 +216,42 @@ async function main() {
   if (usesSkillWorkflow(cwd, projectManifest)) {
     const git = inspectGitQuick(cwd);
     if (!git.isRepo) {
-      notices.push('Aviso Git: este directorio aún no tiene Git iniciado.');
+      gitNotices.push('Aviso Git: este directorio aún no tiene Git iniciado.');
     } else if (!git.hasOrigin) {
-      notices.push('Aviso GitHub: el repositorio aún no tiene remoto "origin" conectado.');
+      gitNotices.push('Aviso GitHub: el repositorio aún no tiene remoto "origin" conectado.');
     } else if (git.branch === 'main' || git.branch === 'master') {
-      notices.push(`Aviso de rama: la rama actual es "${git.branch}". Recuerda cambiar a "dev" antes de editar.`);
+      gitNotices.push(`Aviso de rama: la rama actual es "${git.branch}". Recuerda cambiar a "dev" antes de editar.`);
     }
   }
 
-  if (notices.length === 0) {
+  const guideEnabled = Boolean(projectManifest && projectManifest.gitGuide === true);
+
+  if (updateNotices.length === 0 && gitNotices.length === 0 && !guideEnabled) {
     process.stdout.write('{}\n');
     return;
   }
 
-  const instruction =
-    `[skill-workflow] ${notices.join(' ')} ` +
-    'Informa esto brevemente al usuario al inicio de la respuesta y pregunta si desea actualizar ahora (nunca actualices ni modifiques archivos del contrato sin su confirmación explícita).';
+  const segments = [];
+  if (updateNotices.length > 0 || gitNotices.length > 0) {
+    const combined = [...updateNotices, ...gitNotices].join(' ');
+    if (updateNotices.length > 0) {
+      segments.push(
+        `[skill-workflow] ${combined} Informa esto brevemente al usuario al inicio de la respuesta y pregunta si desea actualizar ahora (nunca actualices ni modifiques archivos del contrato sin su confirmación explícita).`
+      );
+    } else {
+      segments.push(
+        `[skill-workflow] ${combined} Informa esto brevemente al usuario antes de editar archivos.`
+      );
+    }
+  }
+
+  if (guideEnabled) {
+    segments.push(
+      '[skill-workflow] Modo guía Git activo (gitGuide: true): al terminar cambios o cuando corresponda hacer commit, push o PR, incluye la recomendación de commit, comandos listos para copiar en la rama actual y título/contenido/pasos de PR (consola y web GitHub) o sugiere ejecutar "swf guide", sin ejecutar commit ni push por tu cuenta.'
+    );
+  }
+
+  const instruction = segments.join(' ');
 
   const output = {
     injectSteps: [
