@@ -2,11 +2,12 @@
 import { PACKAGE_NAME, PACKAGE_VERSION } from '../src/constants.mjs';
 import { runCheckUpdate } from '../src/commands/check-update.mjs';
 import { runDoctor } from '../src/commands/doctor.mjs';
+import { runGuide } from '../src/commands/guide.mjs';
 import { runInit } from '../src/commands/init.mjs';
 import { runInstallGlobal } from '../src/commands/install-global.mjs';
 import { runUpdate } from '../src/commands/update.mjs';
 
-const VALUE_FLAGS = new Set(['home', 'repo']);
+const VALUE_FLAGS = new Set(['home', 'repo', 'base', 'type', 'scope', 'msg', 'shell']);
 
 function parseArgs(argv) {
   const positionals = [];
@@ -43,6 +44,8 @@ function parseArgs(argv) {
 
   return {
     command: positionals[0] || null,
+    subcommand: positionals[1] || null,
+    positionals,
     flags
   };
 }
@@ -62,6 +65,8 @@ Comandos:
                    AGENTS.md, docs/registro-cambios.md ni .env.prod.example.
   doctor           Verifica estado de Git, rama dev, remoto GitHub, hooks y versiones.
   check-update     Compara versión del proyecto, global y GitHub.
+  guide [subcmd]   Muestra ayuda guiada con colores únicos para commit, push y PR
+                   (subcomandos: on, off, status, commit, push, pr).
   help             Muestra esta ayuda.
   version          Muestra la versión instalada.
 
@@ -74,16 +79,23 @@ Opciones frecuentes:
   --with-claude         Genera/actualiza también configuración para Claude Code
   --with-github         Agrega plantilla de PR, protect-main-source y ci.yml por stack
   --with-env            Genera .env.prod.example aunque no se detecte BD
+  --with-guide          Activa el modo guía Git/PR automático desde init (por defecto apagado)
   --no-hooks            No crea ni configura .githooks/ en init
   --no-hook             No registra hook SessionStart en install-global
   --force-refresh       Fuerza consulta en vivo a GitHub en check-update
   --online              Fuerza consulta en vivo a GitHub en doctor
-  --json                Salida en JSON (en doctor y check-update)
+  --shell <ps|bash>     Sintaxis de comandos en guide (autodetección por SO)
+  --base <rama>         Rama base para el PR en guide (ej. main o dev)
+  --type <tipo>         Tipo Conventional Commit en guide (feat, fix, docs, etc.)
+  --scope <alcance>     Alcance opcional del commit en guide
+  --msg <mensaje>       Mensaje personalizado del commit en guide
+  --color / --no-color  Fuerza o desactiva colores ANSI en guide
+  --json                Salida en JSON (en doctor, check-update y guide)
 `);
 }
 
 async function main() {
-  const { command, flags } = parseArgs(process.argv.slice(2));
+  const { command, subcommand, flags } = parseArgs(process.argv.slice(2));
 
   if (flags.version || command === 'version') {
     console.log(PACKAGE_VERSION);
@@ -111,6 +123,9 @@ async function main() {
       break;
     case 'check-update':
       exitCode = await runCheckUpdate(flags, process.cwd());
+      break;
+    case 'guide':
+      exitCode = await runGuide(subcommand, flags, process.cwd());
       break;
     default:
       console.error(`Comando desconocido: "${command}". Usa --help para ver los comandos disponibles.`);

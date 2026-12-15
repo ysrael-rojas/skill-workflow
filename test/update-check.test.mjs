@@ -178,4 +178,31 @@ test('session-start-hook is self-contained and outputs strict Antigravity JSON',
   assert.match(msg, /v1\.2\.0 -> v1\.4\.0/);
   assert.match(msg, /v1\.0\.0.*v1\.4\.0/);
   assert.match(msg, /pregunta si desea actualizar/i);
+
+  // Case 3: up-to-date project with gitGuide: true -> emits guide instruction without update prompt
+  fs.writeFileSync(
+    path.join(projectDir, '.agents', 'skill-workflow.json'),
+    JSON.stringify({ version: '1.4.0', repo: 'octocat/skill-workflow', gitGuide: true }),
+    'utf8'
+  );
+  fs.writeFileSync(
+    path.join(homeDir, '.skill-workflow', 'meta.json'),
+    JSON.stringify({ version: '1.4.0', repo: 'octocat/skill-workflow' }),
+    'utf8'
+  );
+  const outGuide = execFileSync(process.execPath, [copiedHook], {
+    input: JSON.stringify({ cwd: projectDir }),
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      SKILL_WORKFLOW_HOME: homeDir,
+      SKILL_WORKFLOW_SKIP_NETWORK: '1'
+    }
+  });
+  const parsedGuide = JSON.parse(outGuide);
+  assert.ok(Array.isArray(parsedGuide.injectSteps));
+  const guideMsg = parsedGuide.injectSteps[0].systemMessage.systemMessage;
+  assert.match(guideMsg, /gitGuide: true/);
+  assert.match(guideMsg, /swf guide/);
+  assert.doesNotMatch(guideMsg, /pregunta si desea actualizar/i);
 });

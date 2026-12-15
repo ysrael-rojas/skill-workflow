@@ -62,9 +62,11 @@ test('CONTRACT.md matches skills/skill-workflow/references/contract.md and SKILL
   }
 
   const pkg = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '1.1.0');
+  assert.equal(pkg.version, '1.2.0');
   assert.equal(pkg.bin['skill-workflow'], './bin/cli.mjs');
   assert.equal(pkg.bin.swf, './bin/cli.mjs');
+  assert.ok(fs.existsSync(path.join(PACKAGE_ROOT, 'skills', 'skill-workflow', 'references', 'commands.md')));
+  assert.ok(fs.existsSync(path.join(PACKAGE_ROOT, 'docs', 'guia-comandos.md')));
 });
 
 test('install-global writes global config idempotently and merges hooks.json safely', (t) => {
@@ -186,7 +188,21 @@ test('init handles non-git folder and --init-git, plus full git repo with dev br
   assert.equal(doctorRes.status, 0, doctorRes.stdout);
   assert.match(doctorRes.stdout, /\[OK\] branch-dev/);
   assert.match(doctorRes.stdout, /\[OK\] git-hooks/);
+  assert.match(doctorRes.stdout, /\[OK\] git-guide/);
   assert.match(doctorRes.stdout, /\[WARN\] github-remote/);
+
+  const manifestAfterInit = JSON.parse(
+    fs.readFileSync(path.join(gitDir, '.agents', 'skill-workflow.json'), 'utf8')
+  );
+  assert.equal(manifestAfterInit.gitGuide, false);
+
+  // init --with-guide enables gitGuide
+  const initGuideRes = runCli(['init', '--home', homeDir, '--with-guide'], gitDir);
+  assert.equal(initGuideRes.status, 0, initGuideRes.stderr);
+  const manifestWithGuide = JSON.parse(
+    fs.readFileSync(path.join(gitDir, '.agents', 'skill-workflow.json'), 'utf8')
+  );
+  assert.equal(manifestWithGuide.gitGuide, true);
 });
 
 function canExecutePosixSh() {
@@ -371,7 +387,7 @@ test('init respects existing .husky and update preserves user AGENTS.md and chan
   fs.writeFileSync(path.join(dir, '.github', 'workflows', 'ci.yml'), customCi, 'utf8');
   fs.writeFileSync(
     path.join(dir, '.agents', 'skill-workflow.json'),
-    JSON.stringify({ version: '0.5.0', repo: '<tu-usuario>/skill-workflow' }),
+    JSON.stringify({ version: '0.5.0', repo: '<tu-usuario>/skill-workflow', gitGuide: true }),
     'utf8'
   );
   fs.writeFileSync(path.join(dir, '.agents', 'rules', 'contract.md'), 'old contract', 'utf8');
@@ -384,4 +400,8 @@ test('init respects existing .husky and update preserves user AGENTS.md and chan
   assert.equal(fs.readFileSync(path.join(dir, 'docs', 'registro-cambios.md'), 'utf8'), customLog);
   assert.equal(fs.readFileSync(path.join(dir, '.github', 'workflows', 'ci.yml'), 'utf8'), customCi);
   assert.match(fs.readFileSync(path.join(dir, '.agents', 'rules', 'contract.md'), 'utf8'), /Contrato Universal/);
+  const preservedManifest = JSON.parse(
+    fs.readFileSync(path.join(dir, '.agents', 'skill-workflow.json'), 'utf8')
+  );
+  assert.equal(preservedManifest.gitGuide, true);
 });

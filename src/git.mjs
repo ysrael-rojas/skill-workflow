@@ -2,14 +2,18 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-function runGit(cwd, args) {
+function runGit(cwd, args, { trim = true } = {}) {
   try {
-    const stdout = execFileSync('git', args, {
+    const raw = execFileSync('git', args, {
       cwd,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe']
     });
-    return { ok: true, stdout: stdout.trim(), stderr: '' };
+    return {
+      ok: true,
+      stdout: trim ? raw.trim() : raw.replace(/(?:\r?\n)+$/, ''),
+      stderr: ''
+    };
   } catch (err) {
     return {
       ok: false,
@@ -178,4 +182,204 @@ export function ensureDevBranch(cwd) {
 
 export function configureHooksPath(cwd, hooksDir = '.githooks') {
   return runGit(cwd, ['config', 'core.hooksPath', hooksDir]);
+}
+
+/**
+ * Extracts "owner/repo" from a GitHub HTTPS or SSH remote URL.
+ */
+export function parseGitHubRepoSlug(url) {
+  if (!url || typeof url !== 'string') return null;
+  const match = url.trim().match(/github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/i);
+  return match ? match[1] : null;
+}
+
+/**
+ * Checks whether GitHub CLI (`gh`) is available in PATH.
+ */
+export function isGhAvailable() {
+  try {
+    execFileSync('gh', ['--version'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe']
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const SAFE_ENV_TEMPLATE_BASENAMES = new Set([
+  '.env.example',
+  '.env.prod.example',
+  '.env.sample',
+  '.env.template'
+]);
+
+/**
+ * Identifies files that likely contain secrets and should not be staged blindly.
+ */
+export function isSensitiveFile(filePath) {
+  if (!filePath || typeof filePath !== 'string') return false;
+  const base = path.posix.basename(filePath.replace(/\\/g, '/')).toLowerCase();
+  if (SAFE_ENV_TEMPLATE_BASENAMES.has(base)) {
+    return false;
+  }
+  if (base === '.env' || base.startsWith('.env.')) {
+    return true;
+  }
+  if (base.endsWith('.pem') || base.endsWith('.key')) {
+    return true;
+  }
+  if (base === 'id_rsa' || base === 'id_ed25519' || base === 'credentials.json' || base === 'secrets.json') {
+    return true;
+  }
+  return false;
+}
+
+function unquoteGitPath(rawPath) {
+  let clean = rawPath.trim();
+  if (clean.startsWith('"') && clean.endsWith('"') && clean.length >= 2) {
+    clean = clean.slice(1, -1).replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+  }
+  return clean;
+}
+
+/**
+ * Inspects staged, unstaged, untracked, and potentially sensitive files.
+ */
+export function inspectWorkingTree(cwd) {
+  const empty = {
+    files: [],
+    staged: [],
+    unstaged: [],
+    untracked: [],
+    sensitiveFiles: [],
+    safeFiles: []
+  };
+
+  const res = runGit(cwd, ['status', '--porcelain=v1', '-uall'], { trim: false });
+  if (!res.ok || !res.stdout) {
+    return empty;
+  }
+
+  const files = [];
+  const staged = [];
+  const unstaged = [];
+  const untracked = [];
+  const sensitiveFiles = [];
+  const safeFiles = [];
+
+  for (const line of res.stdout.split(/\r?\n/)) {
+    if (!line || line.length < 4) continue;
+    const indexStatus = line[0];
+    const workTreeStatus = line[1];
+    let rawPath = line.slice(3);
+
+    if (rawPath.includes(' -> ')) {
+      const parts = rawPath.split(' -> ');
+      rawPath = parts[parts.length - 1];
+    }
+
+    const filePath = unquoteGitPath(rawPath);
+    const isUntracked = indexStatus === '?' && workTreeStatus === '?';
+    const isStaged = !isUntracked && indexStatus !== ' ' && indexStatus !== '!';
+    const isUnstaged = !isUntracked && workTreeStatus !== ' ' && workTreeStatus !== '!';
+
+    const entry = {
+      path: filePath,
+      indexStatus,
+      workTreeStatus,
+      staged: isStaged,
+      unstaged: isUnstaged,
+      untracked: isUntracked
+    };
+
+    files.push(entry);
+    if (isStaged) staged.push(entry);
+    if (isUnstaged) unstaged.push(entry);
+    if (isUntracked) untracked.push(entry);
+
+    if (isSensitiveFile(filePath)) {
+      sensitiveFiles.push(filePath);
+    } else {
+      safeFiles.push(filePath);
+    }
+  }
+
+  return {
+    files,
+    staged,
+    unstaged,
+    untracked,
+    sensitiveFiles,
+    safeFiles
+  };
+}
+
+/**
+ * Checks tracking upstream branch and ahead/behind counts.
+ */
+export function inspectUpstream(cwd) {
+  const upRes = runGit(cwd, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']);
+  if (!upRes.ok || !upRes.stdout) {
+    return {
+      hasUpstream: false,
+      upstream: null,
+      behind: 0,
+      ahead: 0
+    };
+  }
+
+  const countsRes = runGit(cwd, ['rev-list', '--left-right', '--count', '@{u}...HEAD']);
+  let behind = 0;
+  let ahead = 0;
+  if (countsRes.ok && countsRes.stdout) {
+    const parts = countsRes.stdout.split(/\s+/);
+    behind = Number.parseInt(parts[0], 10) || 0;
+    ahead = Number.parseInt(parts[1], 10) || 0;
+  }
+
+  return {
+    hasUpstream: true,
+    upstream: upRes.stdout,
+    behind,
+    ahead
+  };
+}
+
+/**
+ * Inspects commits and changed files between a base branch and HEAD.
+ */
+export function inspectBranchRange(cwd, baseBranch) {
+  if (!baseBranch) {
+    return { baseExists: false, baseRef: null, commits: [], changedFiles: [] };
+  }
+
+  let baseRef = null;
+  if (runGit(cwd, ['show-ref', '--verify', '--quiet', `refs/heads/${baseBranch}`]).ok) {
+    baseRef = baseBranch;
+  } else if (runGit(cwd, ['show-ref', '--verify', '--quiet', `refs/remotes/origin/${baseBranch}`]).ok) {
+    baseRef = `origin/${baseBranch}`;
+  }
+
+  if (!baseRef) {
+    return { baseExists: false, baseRef: null, commits: [], changedFiles: [] };
+  }
+
+  const logRes = runGit(cwd, ['log', `${baseRef}..HEAD`, '--format=%s']);
+  const commits = logRes.ok && logRes.stdout
+    ? logRes.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
+    : [];
+
+  const diffRes = runGit(cwd, ['diff', '--name-only', `${baseRef}...HEAD`]);
+  const changedFiles = diffRes.ok && diffRes.stdout
+    ? diffRes.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
+    : [];
+
+  return {
+    baseExists: true,
+    baseRef,
+    commits,
+    changedFiles
+  };
 }

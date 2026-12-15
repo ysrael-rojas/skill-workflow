@@ -41,6 +41,7 @@ export async function runInit(flags = {}, cwd = process.cwd()) {
   const withClaude = Boolean(flags['with-claude']);
   const withGithub = Boolean(flags['with-github']);
   const withEnv = Boolean(flags['with-env']);
+  const withGuide = Boolean(flags['with-guide']);
   const noHooks = Boolean(flags['no-hooks']);
   const repo = resolveRepoSlug(flags.repo);
 
@@ -121,6 +122,7 @@ export async function runInit(flags = {}, cwd = process.cwd()) {
     repo,
     stack: profile.stack,
     hasPersistence: profile.hasPersistence,
+    gitGuide: withGuide,
     updatedAt: new Date().toISOString()
   };
   const manifestStatus = writeFileManaged(

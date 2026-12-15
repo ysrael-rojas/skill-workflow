@@ -1,10 +1,10 @@
 ---
 name: skill-workflow
-description: "Trigger: skill-workflow, inicializar contrato, dev vs main, triage, release a main, verificar git y github. Aplica el contrato universal de desarrollo."
+description: "Trigger: skill-workflow, inicializar contrato, dev vs main, triage, release a main, verificar git y github, swf guide, guia git. Aplica el contrato universal de desarrollo."
 license: MIT
 metadata:
   author: "ysrael-rojas"
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 ## Activation Contract
@@ -35,6 +35,7 @@ Do not activate when the user explicitly overrides the branch policy for an exte
 | Active branch is `main` or `master` | Switch to `dev` (or create `dev` from `main` in own repo with commits) |
 | Micro-change (1–2 files, no DB/contract/deps/CI/auth impact) | Edit on `dev`, run minimal check, log in `docs/registro-cambios.md` without commit SHA |
 | Significant change (logic, DB, API, deps, CI/CD, env, >2 files, or doubt) | Read-only research -> questions -> written plan -> explicit approval -> implement on `dev` -> full verify |
+| Project has `gitGuide: true` in `.agents/skill-workflow.json` | Include recommended commit message, branch commands, and PR title/body (`gh` + GitHub Web) or suggest `swf guide` without auto-committing/pushing |
 | Release `dev -> main` or emergency `hotfix/*` | Follow `references/release-checklist.md` |
 
 ## Execution Steps
@@ -57,3 +58,4 @@ Return:
 
 - `references/contract.md` — full Layer A universal governance contract.
 - `references/release-checklist.md` — `dev -> main` promotion and `hotfix/*` runbook.
+- `references/commands.md` — complete CLI commands and `swf guide` reference table.

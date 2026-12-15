@@ -37,7 +37,7 @@ Cuando trabajas con agentes de IA en varios repositorios a la vez, suelen repeti
 |---|---|---|
 | **1. Regla global `always_on` + Skill** | Carga la Capa A en cada sesión de tus agentes y aporta la skill `skill-workflow` para inicializar o liberar a `main`. | **Sí**, actúa desde el primer turno. |
 | **2. Hook `SessionStart`** | Al abrir o continuar un proyecto, revisa en segundo plano si hay una versión nueva en tu PC o en GitHub y **te avisa preguntando si deseas actualizar**. | **Sí**, se ejecuta 1 vez al iniciar sesión. |
-| **3. CLI `init` / `update` / `doctor`** | Opcional por proyecto: autodetecta tu stack (`Node`, `Python`, `Go`, `Rust`), crea la rama `dev`, genera `AGENTS.md`, `docs/registro-cambios.md` y activa candados reales en `.githooks/`. | Se ejecuta 1 vez cuando quieres blindar un repo concreto. |
+| **3. CLI `init` / `update` / `doctor` / `guide`** | Opcional por proyecto: autodetecta tu stack (`Node`, `Python`, `Go`, `Rust`), crea la rama `dev`, genera `AGENTS.md`, `docs/registro-cambios.md`, activa candados en `.githooks/` y ofrece ayuda guiada de commit/push/PR (`swf guide`). | Se ejecuta cuando quieres blindar un repo o consultar comandos listos para copiar. |
 
 ---
 
@@ -195,13 +195,16 @@ Tanto los comandos `init` / `doctor` como la skill del agente revisan automátic
 skill-workflow <comando> [opciones]   # o su alias corto: swf
 ```
 
+> Consulta la guía práctica completa con subcomandos, flags y recetas paso a paso en [docs/guia-comandos.md](docs/guia-comandos.md).
+
 | Comando | Descripción | Opciones principales |
 |---|---|---|
 | `install-global` | Instala Capa A global (`always_on`), Skill global y hook `SessionStart`. | `--repo <owner/repo>`, `--with-claude`, `--no-hook`, `--home <dir>`, `--dry-run` |
-| `init` | Inicializa el proyecto actual (`dev`, `AGENTS.md`, `docs/registro-cambios.md`, `.githooks/`, chequeo Git/GitHub). | `--init-git`, `--force`, `--with-claude`, `--with-github`, `--with-env`, `--no-hooks`, `--repo <owner/repo>`, `--dry-run` |
-| `update` | Actualiza Capa A local y hooks gestionados sin pisar tu perfil ni tu changelog. | `--repo <owner/repo>`, `--dry-run` |
-| `doctor` | Audita Git, rama `dev`, remoto GitHub, `AGENTS.md`, hooks y versiones. | `--online`, `--json`, `--home <dir>` |
+| `init` | Inicializa el proyecto actual (`dev`, `AGENTS.md`, `docs/registro-cambios.md`, `.githooks/`, chequeo Git/GitHub). | `--init-git`, `--force`, `--with-claude`, `--with-github`, `--with-env`, `--with-guide`, `--no-hooks`, `--repo <owner/repo>`, `--dry-run` |
+| `update` | Actualiza Capa A local y hooks gestionados sin pisar tu perfil, tu changelog ni tu preferencia `gitGuide`. | `--repo <owner/repo>`, `--dry-run` |
+| `doctor` | Audita Git, rama `dev`, remoto GitHub, `AGENTS.md`, hooks, `gitGuide` y versiones. | `--online`, `--json`, `--home <dir>` |
 | `check-update` | Compara versiones local, global y de GitHub. | `--force-refresh`, `--repo <owner/repo>`, `--json` |
+| `guide [subcmd]` | Muestra ayuda guiada con colores únicos para commit, push y PR (consola `gh` + web GitHub). Subcomandos: `on`, `off`, `status`, `commit`, `push`, `pr`. | `--shell <ps\|bash>`, `--base <rama>`, `--type <tipo>`, `--scope <alcance>`, `--msg <texto>`, `--color`, `--no-color`, `--json` |
 | `--help` / `--version` | Muestra ayuda o versión instalada del CLI. | `-h`, `-v` |
 
 ---
