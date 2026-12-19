@@ -33,13 +33,18 @@ function initGitWithCommit(dir) {
   execFileSync('git', ['commit', '-m', 'chore: initial commit'], { cwd: dir, stdio: 'ignore' });
 }
 
-test('CONTRACT.md matches skills/skill-workflow/references/contract.md and SKILL.md frontmatter is valid', () => {
+test('CONTRACT.md matches skill and local copies, SKILL.md frontmatter is valid, and versions are synced dynamically', () => {
   const rootContract = fs.readFileSync(path.join(PACKAGE_ROOT, 'CONTRACT.md'), 'utf8');
   const skillContract = fs.readFileSync(
     path.join(PACKAGE_ROOT, 'skills', 'skill-workflow', 'references', 'contract.md'),
     'utf8'
   );
+  const localContract = fs.readFileSync(
+    path.join(PACKAGE_ROOT, '.agents', 'rules', 'contract.md'),
+    'utf8'
+  );
   assert.equal(rootContract, skillContract);
+  assert.equal(rootContract, localContract);
 
   const skillMd = fs.readFileSync(
     path.join(PACKAGE_ROOT, 'skills', 'skill-workflow', 'SKILL.md'),
@@ -62,9 +67,25 @@ test('CONTRACT.md matches skills/skill-workflow/references/contract.md and SKILL
   }
 
   const pkg = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '1.2.1');
+  assert.match(pkg.version, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
+  assert.equal(pkg.version, PACKAGE_VERSION);
   assert.equal(pkg.bin['skill-workflow'], './bin/cli.mjs');
   assert.equal(pkg.bin.swf, './bin/cli.mjs');
+
+  const skillVerMatch = skillMd.match(/^\s*version:\s*"?([^"\r\n]+)"?\s*$/m);
+  assert.ok(skillVerMatch, 'SKILL.md must declare metadata.version');
+  assert.equal(skillVerMatch[1].trim(), pkg.version);
+
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(PACKAGE_ROOT, '.agents', 'skill-workflow.json'), 'utf8')
+  );
+  assert.equal(manifest.version, pkg.version);
+
+  const changelog = fs.readFileSync(path.join(PACKAGE_ROOT, 'CHANGELOG.md'), 'utf8');
+  assert.ok(changelog.includes(`## [${pkg.version}]`), `CHANGELOG.md must include ## [${pkg.version}]`);
+
+  assert.ok(pkg.files.includes('docs/guia-comandos.md'), 'package.json files must include docs/guia-comandos.md');
+  assert.ok(pkg.files.includes('CHANGELOG.md'), 'package.json files must include CHANGELOG.md');
   assert.ok(fs.existsSync(path.join(PACKAGE_ROOT, 'skills', 'skill-workflow', 'references', 'commands.md')));
   assert.ok(fs.existsSync(path.join(PACKAGE_ROOT, 'docs', 'guia-comandos.md')));
 });
@@ -156,6 +177,8 @@ test('init handles non-git folder and --init-git, plus full git repo with dev br
   assert.match(agentsMd, /demo-app/);
   assert.match(agentsMd, /npm run lint/);
   assert.match(agentsMd, /npm test/);
+  assert.match(agentsMd, /Comandos frecuentes/);
+  assert.match(agentsMd, /swf commands/);
 
   // Non-persistence repo must not create .env.prod.example unless --with-env
   assert.equal(fs.existsSync(path.join(gitDir, '.env.prod.example')), false);

@@ -52,6 +52,37 @@ export function upsertMarkedBlock(existingContent, blockBody, version) {
   return `${existingContent.trimEnd()}\n\n${wrapped}\n`;
 }
 
+export function removeMarkedBlock(existingContent) {
+  if (!existingContent || typeof existingContent !== 'string') {
+    return { found: false, content: '', isEmpty: true };
+  }
+
+  const startRegex = /<!-- skill-workflow:start[^>]*-->/;
+  const startMatch = existingContent.match(startRegex);
+  const endIdx = existingContent.indexOf(BLOCK_END_MARKER);
+
+  if (!startMatch || endIdx === -1 || endIdx <= startMatch.index) {
+    return {
+      found: false,
+      content: existingContent,
+      isEmpty: existingContent.trim().length === 0
+    };
+  }
+
+  const before = existingContent.slice(0, startMatch.index).trimEnd();
+  const after = existingContent.slice(endIdx + BLOCK_END_MARKER.length).trimStart();
+  const parts = [];
+  if (before) parts.push(before);
+  if (after) parts.push(after);
+
+  const content = parts.length > 0 ? `${parts.join('\n\n')}\n` : '';
+  return {
+    found: true,
+    content,
+    isEmpty: content.length === 0
+  };
+}
+
 export function copyDirRecursive(srcDir, destDir) {
   fs.mkdirSync(destDir, { recursive: true });
   const entries = fs.readdirSync(srcDir, { withFileTypes: true });

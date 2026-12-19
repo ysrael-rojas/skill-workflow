@@ -1,0 +1,50 @@
+# Changelog
+
+Todos los cambios notables de `skill-workflow` se documentan en este archivo.
+
+El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
+
+## [1.3.0] - 2026-12-19
+
+### Añadido
+- Nuevo comando `swf commands` (alias `swf list`, `swf cheat`) con hoja de referencia agrupada por escenario, paleta ANSI y soporte `--json`.
+- Ayuda específica por comando (`swf <cmd> --help` y `swf help <cmd>`) y catálogo centralizado en `src/cli-spec.mjs`.
+- Validación estricta de flags desconocidos, flags cortos inválidos y flags que requieren valor, con sugerencias de typo (*"¿Quisiste decir ...?"*).
+- Nuevo comando `swf log` para registrar micro-cambios en `docs/registro-cambios.md` autodetectando fecha, rama y archivos modificados en Git (con escape seguro de Markdown y bloqueo en `main`/`master`).
+- Verificación pre-release mediante `swf release --check` y atajo `swf doctor --release` (con `--run-tests` opcional para ejecutar `npm test`).
+- Nuevo comando `swf uninstall-global` para revertir de forma segura e idempotente el bloque marcado en `AGENTS.md`/`CLAUDE.md`, la entrada en `hooks.json`, las skills globales y `~/.skill-workflow/`.
+- Sugerencias accionables y copiables al final de `swf doctor` cuando existen avisos (`WARN`/`FAIL`), también expuestas en `recommendations` con `--json`.
+- Script de verificación estática cero dependencias `npm run check` (`scripts/check.mjs`) integrado en `.github/workflows/ci.yml`.
+- Bloque de *Comandos frecuentes (`swf`)* en `templates/AGENTS.md.tmpl` y `AGENTS.md`.
+- Bloque de *Comandos rápidos* y badges al inicio de `README.md`, además de este `CHANGELOG.md`.
+
+### Cambiado
+- `docs/guia-comandos.md` y `CHANGELOG.md` incluidos en `"files"` de `package.json` para viajar en instalaciones vía `npm`/`npx`.
+- `.gitattributes` ampliado para normalizar finales de línea LF (`eol=lf`) en código, Markdown, plantillas, YAML y JSON entre Windows y Linux.
+- Tests dinámicos de sincronización de versiones, contratos y empaquetado en `test/cli.test.mjs` (eliminada la versión fija `'1.2.1'`).
+
+## [1.2.1] - 2026-12-15
+
+### Añadido
+- `install-global` instala también la skill global en `~/.gemini/config/skills/skill-workflow/` para descubrimiento nativo en Antigravity (App, IDE y CLI), manteniendo `~/.agents/skills/skill-workflow/`.
+- `doctor` reporta cobertura de ambas rutas globales de la skill.
+
+## [1.2.0] - 2026-12-14
+
+### Añadido
+- Nuevo comando `swf guide` (`on`, `off`, `status`, `commit`, `push`, `pr`) con paleta ANSI exclusiva para comandos de commit, push y Pull Request (consola `gh` y GitHub Web).
+- Guías completas de comandos en `docs/guia-comandos.md` y `skills/skill-workflow/references/commands.md`.
+- Preferencia `gitGuide` en `.agents/skill-workflow.json` (apagada por defecto; activable con `swf guide on` o `init --with-guide`).
+
+## [1.1.0] - 2026-12-10
+
+### Añadido
+- Generación de `.github/workflows/ci.yml` adaptado al stack detectado en `init --with-github`.
+- Alias corto `swf` en `package.json` `"bin"`.
+- Soporte cross-platform en tests de hooks y matriz de CI en Ubuntu/Windows con Node 20 y 22.
+
+## [1.0.0] - 2026-12-08
+
+### Añadido
+- Lanzamiento inicial del Contrato Universal de Desarrollo de Software (`CONTRACT.md`, Agent Skill y CLI cero dependencias).
+- Comandos `install-global`, `init`, `update`, `doctor`, `check-update`, hook `SessionStart` y candados locales `.githooks/pre-commit` y `.githooks/pre-push`.

@@ -1,17 +1,43 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { createGuideTheme, shouldUseColor } from '../colors.mjs';
 import { getGlobalPaths } from '../constants.mjs';
 import { inspectGitStatus } from '../git.mjs';
 import { checkForUpdates, readJsonIfExists } from '../update-check.mjs';
+import { runReleaseCheck } from './release.mjs';
+
+function deduplicate(items) {
+  const seen = new Set();
+  const out = [];
+  for (const item of items) {
+    if (item && !seen.has(item)) {
+      seen.add(item);
+      out.push(item);
+    }
+  }
+  return out;
+}
 
 export async function runDoctor(flags = {}, cwd = process.cwd()) {
+  if (flags.release) {
+    return runReleaseCheck(flags, cwd);
+  }
+
   const jsonOutput = Boolean(flags.json);
   const online = Boolean(flags.online);
   const paths = getGlobalPaths(flags.home);
   const checks = [];
+  const recommendations = [];
 
-  const add = (status, name, detail) => {
+  const add = (status, name, detail, recommendation = null) => {
     checks.push({ status, name, detail });
+    if (recommendation && (status === 'WARN' || status === 'FAIL')) {
+      if (Array.isArray(recommendation)) {
+        recommendations.push(...recommendation);
+      } else {
+        recommendations.push(recommendation);
+      }
+    }
   };
 
   // 1. Git y ramas
@@ -19,21 +45,41 @@ export async function runDoctor(flags = {}, cwd = process.cwd()) {
   if (!git.gitAvailable) {
     add('FAIL', 'git', 'Git no está instalado o no está disponible en PATH.');
   } else if (!git.isRepo) {
-    add('FAIL', 'git-repo', 'La carpeta no es un repositorio Git. Ejecuta "git init -b main" o "skill-workflow init --init-git".');
+    add(
+      'FAIL',
+      'git-repo',
+      'La carpeta no es un repositorio Git. Ejecuta "git init -b main" o "skill-workflow init --init-git".',
+      'swf init --init-git'
+    );
   } else {
     add('OK', 'git-repo', 'Repositorio Git detectado.');
 
     if (!git.hasCommits) {
-      add('WARN', 'git-commits', 'El repo aún no tiene commits; crea el primer commit y luego la rama "dev".');
+      add(
+        'WARN',
+        'git-commits',
+        'El repo aún no tiene commits; crea el primer commit y luego la rama "dev".',
+        'git add . && git commit -m "chore: initial commit"'
+      );
     } else if (!git.hasDev) {
-      add('WARN', 'branch-dev', 'No existe la rama "dev". Créala con "git switch -c dev".');
+      add(
+        'WARN',
+        'branch-dev',
+        'No existe la rama "dev". Créala con "git switch -c dev".',
+        'git switch -c dev'
+      );
     } else {
       add('OK', 'branch-dev', 'Rama "dev" presente.');
     }
 
     if (git.currentBranch === 'main' || git.currentBranch === 'master') {
       if (git.hasCommits) {
-        add('FAIL', 'active-branch', `Rama activa es "${git.currentBranch}". Cambia a "dev" antes de editar.`);
+        add(
+          'FAIL',
+          'active-branch',
+          `Rama activa es "${git.currentBranch}". Cambia a "dev" antes de editar.`,
+          'git switch dev'
+        );
       } else {
         add('WARN', 'active-branch', `Rama inicial es "${git.currentBranch}" (sin commits todavía).`);
       }
@@ -42,7 +88,12 @@ export async function runDoctor(flags = {}, cwd = process.cwd()) {
     }
 
     if (!git.originUrl) {
-      add('WARN', 'github-remote', 'Falta remoto "origin". Conecta con "gh repo create" o "git remote add origin <url>".');
+      add(
+        'WARN',
+        'github-remote',
+        'Falta remoto "origin". Conecta con "gh repo create" o "git remote add origin <url>".',
+        'gh repo create <nombre-repo> --private --source=. --remote=origin'
+      );
     } else if (!git.isGitHubOrigin) {
       add('WARN', 'github-remote', `Remoto "origin" configurado (${git.originUrl}), no es GitHub.`);
     } else {
@@ -60,7 +111,12 @@ export async function runDoctor(flags = {}, cwd = process.cwd()) {
       .join(' + ');
     add('OK', 'layer-a', `Capa A activa (${scope}).`);
   } else {
-    add('WARN', 'layer-a', 'No se detectó Capa A ni global ni local. Ejecuta "install-global" o "init".');
+    add(
+      'WARN',
+      'layer-a',
+      'No se detectó Capa A ni global ni local. Ejecuta "install-global" o "init".',
+      'swf install-global'
+    );
   }
 
   // 3. Capa B (AGENTS.md)
@@ -68,12 +124,22 @@ export async function runDoctor(flags = {}, cwd = process.cwd()) {
   if (fs.existsSync(agentsPath)) {
     const agentsText = fs.readFileSync(agentsPath, 'utf8');
     if (/<comando\s/i.test(agentsText)) {
-      add('WARN', 'agents-md', 'AGENTS.md existe, pero contiene placeholders <comando ...> sin completar.');
+      add(
+        'WARN',
+        'agents-md',
+        'AGENTS.md existe, pero contiene placeholders <comando ...> sin completar.',
+        'Revisa y completa los placeholders en AGENTS.md'
+      );
     } else {
       add('OK', 'agents-md', 'AGENTS.md configurado.');
     }
   } else {
-    add('WARN', 'agents-md', 'No existe AGENTS.md en la raíz del proyecto (opcional si usas solo regla global).');
+    add(
+      'WARN',
+      'agents-md',
+      'No existe AGENTS.md en la raíz del proyecto (opcional si usas solo regla global).',
+      'swf init'
+    );
   }
 
   // 4. Registro de cambios
@@ -81,17 +147,23 @@ export async function runDoctor(flags = {}, cwd = process.cwd()) {
   if (fs.existsSync(logPath)) {
     add('OK', 'changelog', 'docs/registro-cambios.md presente.');
   } else {
-    add('WARN', 'changelog', 'No existe docs/registro-cambios.md.');
+    add('WARN', 'changelog', 'No existe docs/registro-cambios.md.', 'swf init');
   }
 
   // 5. Git hooks
   if (git.isRepo) {
+    const hasPreCommit = fs.existsSync(path.join(cwd, '.githooks', 'pre-commit'));
     if (git.hasHusky) {
       add('WARN', 'git-hooks', 'Proyecto usa Husky (.husky/). Verifica manualmente que proteja commits en main.');
-    } else if (git.hooksPath === '.githooks' && fs.existsSync(path.join(cwd, '.githooks', 'pre-commit'))) {
+    } else if (git.hooksPath === '.githooks' && hasPreCommit) {
       add('OK', 'git-hooks', 'Hooks .githooks/ activos (core.hooksPath = .githooks).');
     } else {
-      add('WARN', 'git-hooks', 'Hooks .githooks/ no están activos en este repo (ejecuta "init" o "git config core.hooksPath .githooks").');
+      add(
+        'WARN',
+        'git-hooks',
+        'Hooks .githooks/ no están activos en este repo (ejecuta "init" o "git config core.hooksPath .githooks").',
+        hasPreCommit ? 'git config core.hooksPath .githooks' : 'swf init'
+      );
     }
   }
 
@@ -117,10 +189,16 @@ export async function runDoctor(flags = {}, cwd = process.cwd()) {
     add(
       'WARN',
       'global-skill',
-      `Falta copia global de la skill en ${missing}. Ejecuta "install-global" para cobertura completa en Antigravity App y multi-agente.`
+      `Falta copia global de la skill en ${missing}. Ejecuta "install-global" para cobertura completa en Antigravity App y multi-agente.`,
+      'swf install-global'
     );
   } else {
-    add('WARN', 'global-skill', 'Skill global no instalada (ejecuta "install-global").');
+    add(
+      'WARN',
+      'global-skill',
+      'Skill global no instalada (ejecuta "install-global").',
+      'swf install-global'
+    );
   }
 
   // 8. Versiones y Hook SessionStart
@@ -128,7 +206,12 @@ export async function runDoctor(flags = {}, cwd = process.cwd()) {
   if (hasGlobalHook) {
     add('OK', 'auto-update-hook', 'Hook global SessionStart instalado.');
   } else {
-    add('WARN', 'auto-update-hook', 'Hook global SessionStart no instalado (ejecuta "install-global").');
+    add(
+      'WARN',
+      'auto-update-hook',
+      'Hook global SessionStart no instalado (ejecuta "install-global").',
+      'swf install-global'
+    );
   }
 
   const updateInfo = await checkForUpdates({
@@ -139,7 +222,10 @@ export async function runDoctor(flags = {}, cwd = process.cwd()) {
   });
 
   if (updateInfo.hasAnyUpdate) {
-    add('WARN', 'version', updateInfo.message);
+    const versionRecs = [];
+    if (updateInfo.hasGlobalUpdate) versionRecs.push('swf install-global');
+    if (updateInfo.hasProjectUpdate) versionRecs.push('swf update');
+    add('WARN', 'version', updateInfo.message, versionRecs);
   } else {
     const parts = [
       `CLI v${updateInfo.currentPackageVersion}`,
@@ -152,14 +238,42 @@ export async function runDoctor(flags = {}, cwd = process.cwd()) {
     add('OK', 'version', parts.join(' | '));
   }
 
+  const uniqueRecommendations = deduplicate(recommendations);
   const hasFail = checks.some((c) => c.status === 'FAIL');
 
   if (jsonOutput) {
-    console.log(JSON.stringify({ ok: !hasFail, checks, updateInfo }, null, 2));
+    console.log(
+      JSON.stringify(
+        {
+          ok: !hasFail,
+          checks,
+          recommendations: uniqueRecommendations,
+          updateInfo
+        },
+        null,
+        2
+      )
+    );
   } else {
-    console.log('Diagnóstico skill-workflow:');
+    const theme = createGuideTheme(shouldUseColor(flags));
+    console.log(theme.header('Diagnóstico skill-workflow:'));
     for (const check of checks) {
-      console.log(`  [${check.status}] ${check.name}: ${check.detail}`);
+      const tag = `[${check.status}]`;
+      const styledTag =
+        check.status === 'OK'
+          ? theme.ok(tag)
+          : check.status === 'FAIL'
+            ? theme.danger(tag)
+            : theme.cmdAlt(tag);
+      console.log(`  ${styledTag} ${check.name}: ${check.detail}`);
+    }
+
+    if (uniqueRecommendations.length > 0) {
+      console.log('');
+      console.log(theme.header('Comandos recomendados para corregir avisos:'));
+      for (const cmd of uniqueRecommendations) {
+        console.log(`  ${theme.cmd(cmd)}`);
+      }
     }
   }
 

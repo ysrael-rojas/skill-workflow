@@ -6,12 +6,17 @@ Usa esta referencia para orientar al usuario con los comandos exactos del CLI de
 
 | Comando | Qué hace | Opciones clave |
 |---|---|---|
+| `swf commands` | Referencia rápida agrupada por escenario (alias: `list`, `cheat`) | `--color`, `--no-color`, `--json` |
 | `swf install-global` | Instala Capa A global (`always_on`), skill y hook `SessionStart` | `--repo <owner/repo>`, `--with-claude`, `--no-hook`, `--home <dir>`, `--dry-run` |
+| `swf uninstall-global` | Revierte de forma segura la instalación global preservando reglas y hooks propios | `--home <dir>`, `--dry-run`, `--json` |
 | `swf init` | Inicializa el proyecto (`dev`, `AGENTS.md`, `docs/registro-cambios.md`, `.githooks/`) | `--init-git`, `--force`, `--with-claude`, `--with-github`, `--with-env`, `--with-guide`, `--no-hooks`, `--dry-run` |
 | `swf update` | Actualiza Capa A local y hooks sin pisar `AGENTS.md`, changelog ni `gitGuide` | `--repo <owner/repo>`, `--dry-run` |
-| `swf doctor` | Audita Git, rama `dev`, remoto `origin`, hooks, `gitGuide` y versiones | `--online`, `--json`, `--home <dir>` |
-| `swf check-update` | Compara versiones local, global y de GitHub | `--force-refresh`, `--repo <owner/repo>`, `--json` |
+| `swf log` | Registra un micro-cambio en `docs/registro-cambios.md` autodetectando rama, fecha y archivos | `--asked <texto>`, `--done <texto>`, `--files <a,b>`, `--ref <rama>`, `--date <fecha>`, `--dry-run`, `--json` |
+| `swf doctor` | Audita Git, rama `dev`, remoto `origin`, hooks, `gitGuide`, versiones y sugiere comandos de corrección | `--online`, `--release`, `--run-tests`, `--color`, `--no-color`, `--json`, `--home <dir>` |
+| `swf release --check` | Ejecuta verificación pre-release antes de abrir PR hacia `main` (atajo: `swf doctor --release`) | `--check`, `--run-tests`, `--online`, `--color`, `--no-color`, `--json`, `--home <dir>` |
+| `swf check-update` | Compara versiones local, global y de GitHub | `--force-refresh`, `--online`, `--repo <owner/repo>`, `--json` |
 | `swf guide [subcmd]` | Genera comandos de commit, push y PR (consola `gh` + web GitHub) con colores únicos | `--shell ps\|bash`, `--base <rama>`, `--type <tipo>`, `--scope <alcance>`, `--msg <texto>`, `--color`, `--no-color`, `--json` |
+| `swf <cmd> --help` / `swf help <cmd>` | Muestra ayuda contextual específica de un comando | `-h` |
 
 ## Subcomandos de `swf guide`
 
@@ -26,4 +31,4 @@ Usa esta referencia para orientar al usuario con los comandos exactos del CLI de
 | `swf guide status` | Consulta si el modo automático `gitGuide` está activo o apagado |
 
 ## Regla de seguridad
-- `swf guide` es **100% solo lectura** sobre el historial Git: nunca ejecuta `git commit`, `git push` ni `gh pr create` por su cuenta.
+- `swf guide` y `swf release --check` son **solo lectura** sobre el historial Git: nunca ejecutan `git commit`, `git push` ni `gh pr create` por su cuenta.

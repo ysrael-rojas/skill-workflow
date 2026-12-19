@@ -28,6 +28,9 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
 
+      - name: Run static checks
+        run: npm run check
+
       - name: Run tests (including live Git hooks)
         env:
           SKILL_WORKFLOW_REQUIRE_LIVE_HOOKS: '1'

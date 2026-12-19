@@ -1,17 +1,30 @@
 #!/usr/bin/env node
+import {
+  VALUE_FLAGS,
+  formatCommandHelp,
+  formatGlobalHelp,
+  getAllCommandTokens,
+  resolveCommandName,
+  suggestClosest,
+  validateCommandFlags
+} from '../src/cli-spec.mjs';
 import { PACKAGE_NAME, PACKAGE_VERSION } from '../src/constants.mjs';
 import { runCheckUpdate } from '../src/commands/check-update.mjs';
+import { runCommands } from '../src/commands/commands.mjs';
 import { runDoctor } from '../src/commands/doctor.mjs';
 import { runGuide } from '../src/commands/guide.mjs';
 import { runInit } from '../src/commands/init.mjs';
 import { runInstallGlobal } from '../src/commands/install-global.mjs';
+import { runLog } from '../src/commands/log.mjs';
+import { runRelease } from '../src/commands/release.mjs';
+import { runUninstallGlobal } from '../src/commands/uninstall-global.mjs';
 import { runUpdate } from '../src/commands/update.mjs';
-
-const VALUE_FLAGS = new Set(['home', 'repo', 'base', 'type', 'scope', 'msg', 'shell']);
 
 function parseArgs(argv) {
   const positionals = [];
   const flags = {};
+  const unknownShortFlags = [];
+  const missingValueFlags = [];
 
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i];
@@ -26,9 +39,15 @@ function parseArgs(argv) {
         flags[key] = token.slice(eqIdx + 1);
       } else {
         const key = token.slice(2);
-        if (VALUE_FLAGS.has(key) && i + 1 < argv.length && !argv[i + 1].startsWith('-')) {
-          flags[key] = argv[i + 1];
-          i += 1;
+        if (VALUE_FLAGS.has(key)) {
+          const next = argv[i + 1];
+          if (next === undefined || next.startsWith('-')) {
+            missingValueFlags.push(key);
+            flags[key] = undefined;
+          } else {
+            flags[key] = next;
+            i += 1;
+          }
         } else {
           flags[key] = true;
         }
@@ -37,6 +56,8 @@ function parseArgs(argv) {
       flags.help = true;
     } else if (token === '-v') {
       flags.version = true;
+    } else if (token.startsWith('-') && token.length > 1) {
+      unknownShortFlags.push(token);
     } else {
       positionals.push(token);
     }
@@ -46,71 +67,97 @@ function parseArgs(argv) {
     command: positionals[0] || null,
     subcommand: positionals[1] || null,
     positionals,
-    flags
+    flags,
+    unknownShortFlags,
+    missingValueFlags
   };
 }
 
-function printHelp() {
-  console.log(`${PACKAGE_NAME} v${PACKAGE_VERSION} — Contrato universal de desarrollo de software
-
-Uso:
-  skill-workflow <comando> [opciones]  (alias: swf)
-
-Comandos:
-  install-global   Instala la Capa A global (always_on), la Skill y el hook
-                   automático SessionStart de verificación de actualizaciones.
-  init             Inicializa el proyecto actual (dev, AGENTS.md autodetectado,
-                   docs/registro-cambios.md, .githooks/ y chequeo Git/GitHub).
-  update           Actualiza la Capa A y hooks gestionados del proyecto SIN tocar
-                   AGENTS.md, docs/registro-cambios.md ni .env.prod.example.
-  doctor           Verifica estado de Git, rama dev, remoto GitHub, hooks y versiones.
-  check-update     Compara versión del proyecto, global y GitHub.
-  guide [subcmd]   Muestra ayuda guiada con colores únicos para commit, push y PR
-                   (subcomandos: on, off, status, commit, push, pr).
-  help             Muestra esta ayuda.
-  version          Muestra la versión instalada.
-
-Opciones frecuentes:
-  --repo <owner/repo>   Repositorio GitHub origen (ej. miusuario/skill-workflow)
-  --home <dir>          Directorio HOME alternativo (útil para pruebas)
-  --dry-run             Simula cambios sin escribir archivos
-  --force               Sobrescribe plantillas existentes en init
-  --init-git            Inicializa Git con rama "main" si la carpeta no es repo
-  --with-claude         Genera/actualiza también configuración para Claude Code
-  --with-github         Agrega plantilla de PR, protect-main-source y ci.yml por stack
-  --with-env            Genera .env.prod.example aunque no se detecte BD
-  --with-guide          Activa el modo guía Git/PR automático desde init (por defecto apagado)
-  --no-hooks            No crea ni configura .githooks/ en init
-  --no-hook             No registra hook SessionStart en install-global
-  --force-refresh       Fuerza consulta en vivo a GitHub en check-update
-  --online              Fuerza consulta en vivo a GitHub en doctor
-  --shell <ps|bash>     Sintaxis de comandos en guide (autodetección por SO)
-  --base <rama>         Rama base para el PR en guide (ej. main o dev)
-  --type <tipo>         Tipo Conventional Commit en guide (feat, fix, docs, etc.)
-  --scope <alcance>     Alcance opcional del commit en guide
-  --msg <mensaje>       Mensaje personalizado del commit en guide
-  --color / --no-color  Fuerza o desactiva colores ANSI en guide
-  --json                Salida en JSON (en doctor, check-update y guide)
-`);
+function printUnknownCommand(rawCommand) {
+  const suggestion = suggestClosest(rawCommand, getAllCommandTokens());
+  const hint = suggestion
+    ? ` ¿Quisiste decir "${suggestion}"?`
+    : ' Usa --help o "swf commands" para ver los comandos disponibles.';
+  console.error(`Comando desconocido: "${rawCommand}".${hint}`);
 }
 
 async function main() {
-  const { command, subcommand, flags } = parseArgs(process.argv.slice(2));
+  const {
+    command,
+    subcommand,
+    flags,
+    unknownShortFlags,
+    missingValueFlags
+  } = parseArgs(process.argv.slice(2));
 
   if (flags.version || command === 'version') {
     console.log(PACKAGE_VERSION);
     process.exit(0);
   }
 
-  if (flags.help || !command || command === 'help') {
-    printHelp();
+  if (!command) {
+    if (unknownShortFlags.length > 0) {
+      console.error(`Flag corto desconocido "${unknownShortFlags[0]}". Usa --help para ver las opciones.`);
+      process.exit(1);
+    }
+    const extraGlobalFlags = Object.keys(flags).filter((key) => key !== 'help' && key !== 'version');
+    if (extraGlobalFlags.length > 0) {
+      const suggestion = suggestClosest(extraGlobalFlags[0], ['help', 'version']);
+      const hint = suggestion
+        ? ` ¿Quisiste decir "--${suggestion}"?`
+        : ' Usa --help o "swf commands" para ver los comandos disponibles.';
+      console.error(`Flag desconocido "--${extraGlobalFlags[0]}".${hint}`);
+      process.exit(1);
+    }
+    console.log(formatGlobalHelp(PACKAGE_NAME, PACKAGE_VERSION));
     process.exit(0);
   }
 
+  if (command === 'help') {
+    if (!subcommand) {
+      console.log(formatGlobalHelp(PACKAGE_NAME, PACKAGE_VERSION));
+      process.exit(0);
+    }
+    const target = resolveCommandName(subcommand);
+    if (!target) {
+      printUnknownCommand(subcommand);
+      process.exit(1);
+    }
+    console.log(formatCommandHelp(target, PACKAGE_NAME, PACKAGE_VERSION));
+    process.exit(0);
+  }
+
+  const canonicalCommand = resolveCommandName(command);
+  if (!canonicalCommand) {
+    printUnknownCommand(command);
+    process.exit(1);
+  }
+
+  if (flags.help) {
+    console.log(formatCommandHelp(canonicalCommand, PACKAGE_NAME, PACKAGE_VERSION));
+    process.exit(0);
+  }
+
+  const validationErrors = validateCommandFlags(
+    canonicalCommand,
+    flags,
+    unknownShortFlags,
+    missingValueFlags
+  );
+  if (validationErrors.length > 0) {
+    for (const err of validationErrors) {
+      console.error(err);
+    }
+    process.exit(1);
+  }
+
   let exitCode = 0;
-  switch (command) {
+  switch (canonicalCommand) {
     case 'install-global':
       exitCode = await runInstallGlobal(flags);
+      break;
+    case 'uninstall-global':
+      exitCode = await runUninstallGlobal(flags);
       break;
     case 'init':
       exitCode = await runInit(flags, process.cwd());
@@ -121,14 +168,23 @@ async function main() {
     case 'doctor':
       exitCode = await runDoctor(flags, process.cwd());
       break;
+    case 'release':
+      exitCode = await runRelease(flags, process.cwd());
+      break;
     case 'check-update':
       exitCode = await runCheckUpdate(flags, process.cwd());
       break;
     case 'guide':
       exitCode = await runGuide(subcommand, flags, process.cwd());
       break;
+    case 'commands':
+      exitCode = await runCommands(flags);
+      break;
+    case 'log':
+      exitCode = await runLog(flags, process.cwd());
+      break;
     default:
-      console.error(`Comando desconocido: "${command}". Usa --help para ver los comandos disponibles.`);
+      printUnknownCommand(command);
       exitCode = 1;
   }
 

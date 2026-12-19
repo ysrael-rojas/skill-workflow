@@ -7,3 +7,4 @@ Log auditable de micro-cambios ejecutados en `dev` bajo el **Contrato Universal 
 | Fecha | Rama / Referencia | Qué se pidió implementar | Qué se hizo realmente | Archivos modificados |
 | --- | --- | --- | --- | --- |
 | YYYY-MM-DD HH:mm | `dev` | `<solicitud original>` | `<cambio aplicado y verificación>` | `<ruta/archivo>` |
+| 2026-12-19 12:39 | `dev` | Guardar plan de mejoras propuestas para retomar en Antigravity Desktop | Creación de `docs/plan-mejoras-v1.3.0.md` y guardado en memoria Engram sin modificar código | `docs/plan-mejoras-v1.3.0.md` |
