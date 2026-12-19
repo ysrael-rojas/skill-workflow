@@ -1,0 +1,180 @@
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT = path.resolve(__dirname, '..');
+
+const REQUIRED_AGENTS_PLACEHOLDERS = [
+  '{{PROJECT_NAME}}',
+  '{{CONTRACT_VERSION}}',
+  '{{LINT_CMD}}',
+  '{{TYPECHECK_CMD}}',
+  '{{TEST_CMD}}',
+  '{{BUILD_CMD}}',
+  '{{DEV_DB}}',
+  '{{PROD_DB}}',
+  '{{SEED_GUARD}}'
+];
+
+const errors = [];
+const ok = [];
+
+function pass(message) {
+  ok.push(message);
+}
+
+function fail(message) {
+  errors.push(message);
+}
+
+function collectFiles(dir, predicate, results = []) {
+  if (!fs.existsSync(dir)) return results;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      collectFiles(full, predicate, results);
+    } else if (predicate(full, entry.name)) {
+      results.push(full);
+    }
+  }
+  return results;
+}
+
+function rel(filePath) {
+  return path.relative(ROOT, filePath).replace(/\\/g, '/');
+}
+
+function normalizeLf(text) {
+  return text.replace(/\r\n/g, '\n');
+}
+
+// 1. Sintaxis de todos los archivos .mjs (node --check)
+const mjsFiles = [];
+for (const subdir of ['bin', 'src', 'test', 'scripts']) {
+  collectFiles(path.join(ROOT, subdir), (full) => full.endsWith('.mjs'), mjsFiles);
+}
+let syntaxFailures = 0;
+for (const file of mjsFiles) {
+  const res = spawnSync(process.execPath, ['--check', file], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  if (res.status !== 0) {
+    syntaxFailures += 1;
+    fail(`Error de sintaxis en ${rel(file)}: ${(res.stderr || res.stdout).trim()}`);
+  }
+}
+if (syntaxFailures === 0) {
+  pass(`Sintaxis verificada en ${mjsFiles.length} archivo(s) .mjs.`);
+}
+
+// 2. Finales de línea LF en hooks (.githooks/ y templates/githooks/)
+const hookDirs = [path.join(ROOT, '.githooks'), path.join(ROOT, 'templates', 'githooks')];
+let hookFilesChecked = 0;
+let hookLfFailures = 0;
+for (const dir of hookDirs) {
+  const files = collectFiles(dir, () => true);
+  for (const file of files) {
+    hookFilesChecked += 1;
+    const raw = fs.readFileSync(file, 'utf8');
+    if (raw.includes('\r\n')) {
+      hookLfFailures += 1;
+      fail(`Final de línea CRLF detectado en hook: ${rel(file)}`);
+    }
+  }
+}
+if (hookLfFailures === 0) {
+  pass(`Finales de línea LF verificados en ${hookFilesChecked} archivo(s) de hooks.`);
+}
+
+// 3. Paridad de contratos (CONTRACT.md, references/contract.md, .agents/rules/contract.md)
+const rootContractPath = path.join(ROOT, 'CONTRACT.md');
+const skillContractPath = path.join(ROOT, 'skills', 'skill-workflow', 'references', 'contract.md');
+const localContractPath = path.join(ROOT, '.agents', 'rules', 'contract.md');
+
+const rootContract = normalizeLf(fs.readFileSync(rootContractPath, 'utf8'));
+const skillContract = normalizeLf(fs.readFileSync(skillContractPath, 'utf8'));
+const localContract = normalizeLf(fs.readFileSync(localContractPath, 'utf8'));
+
+if (rootContract === skillContract && rootContract === localContract) {
+  pass('Copias de CONTRACT.md sincronizadas (raíz, skill y .agents/rules/).');
+} else {
+  if (rootContract !== skillContract) {
+    fail('CONTRACT.md difiere de skills/skill-workflow/references/contract.md');
+  }
+  if (rootContract !== localContract) {
+    fail('CONTRACT.md difiere de .agents/rules/contract.md');
+  }
+}
+
+// 4. Sincronización de versiones (package.json, SKILL.md, .agents/skill-workflow.json, CHANGELOG.md)
+const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(pkg.version)) {
+  fail(`package.json version inválida: "${pkg.version}"`);
+}
+
+const skillMd = fs.readFileSync(path.join(ROOT, 'skills', 'skill-workflow', 'SKILL.md'), 'utf8');
+const skillVersionMatch = skillMd.match(/^\s*version:\s*"?([^"\r\n]+)"?\s*$/m);
+const skillVersion = skillVersionMatch ? skillVersionMatch[1].trim() : null;
+
+const manifest = JSON.parse(
+  fs.readFileSync(path.join(ROOT, '.agents', 'skill-workflow.json'), 'utf8')
+);
+
+const changelogPath = path.join(ROOT, 'CHANGELOG.md');
+const changelogExists = fs.existsSync(changelogPath);
+const changelogHasVersion =
+  changelogExists && fs.readFileSync(changelogPath, 'utf8').includes(`## [${pkg.version}]`);
+
+if (skillVersion === pkg.version && manifest.version === pkg.version && changelogHasVersion) {
+  pass(`Versión v${pkg.version} sincronizada en package.json, SKILL.md, manifiesto y CHANGELOG.md.`);
+} else {
+  if (skillVersion !== pkg.version) {
+    fail(`SKILL.md metadata.version (${skillVersion}) != package.json (${pkg.version})`);
+  }
+  if (manifest.version !== pkg.version) {
+    fail(`.agents/skill-workflow.json version (${manifest.version}) != package.json (${pkg.version})`);
+  }
+  if (!changelogExists) {
+    fail('Falta CHANGELOG.md en la raíz del proyecto.');
+  } else if (!changelogHasVersion) {
+    fail(`CHANGELOG.md no contiene entrada "## [${pkg.version}]".`);
+  }
+}
+
+// 5. Verificar que todas las entradas de package.json "files" existan
+const missingFiles = [];
+for (const entry of pkg.files || []) {
+  if (!fs.existsSync(path.join(ROOT, entry))) {
+    missingFiles.push(entry);
+  }
+}
+if (missingFiles.length === 0) {
+  pass(`Todas las entradas de package.json "files" existen (${(pkg.files || []).length}).`);
+} else {
+  fail(`Entradas inexistentes en package.json "files": ${missingFiles.join(', ')}`);
+}
+
+// 6. Consistencia de placeholders en templates/AGENTS.md.tmpl
+const agentsTemplate = fs.readFileSync(path.join(ROOT, 'templates', 'AGENTS.md.tmpl'), 'utf8');
+const missingPlaceholders = REQUIRED_AGENTS_PLACEHOLDERS.filter(
+  (placeholder) => !agentsTemplate.includes(placeholder)
+);
+if (missingPlaceholders.length === 0) {
+  pass(`Plantilla templates/AGENTS.md.tmpl contiene los ${REQUIRED_AGENTS_PLACEHOLDERS.length} placeholders requeridos.`);
+} else {
+  fail(`Faltan placeholders en templates/AGENTS.md.tmpl: ${missingPlaceholders.join(', ')}`);
+}
+
+console.log('Verificación estática skill-workflow (npm run check):');
+for (const msg of ok) {
+  console.log(`  [OK] ${msg}`);
+}
+for (const msg of errors) {
+  console.error(`  [FAIL] ${msg}`);
+}
+
+process.exit(errors.length > 0 ? 1 : 0);

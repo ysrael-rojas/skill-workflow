@@ -12,10 +12,18 @@ Este repositorio sigue el **Contrato Universal de Desarrollo de Software (`skill
 - **Salvaguarda de seed:** N/A (sin scripts de seed).
 
 ## Comandos de verificación obligatorios
-- Lint: `N/A (configurar si se agrega linter)`
+- Lint: `npm run check`
 - Typecheck: `N/A`
 - Tests: `npm test`
 - Build: `N/A`
+
+## Comandos frecuentes (`swf`)
+- `swf commands` — Referencia rápida agrupada por escenario.
+- `swf guide` — Comandos recomendados de commit, push y PR (consola y web).
+- `swf log --asked "..." --done "..."` — Registra un micro-cambio en `docs/registro-cambios.md`.
+- `swf doctor` — Audita estado de Git, hooks, Capa A/B y versiones con sugerencias.
+- `swf release --check` — Checklist pre-release antes de abrir PR hacia `main`.
+- `swf update` — Actualiza Capa A local y hooks gestionados sin tocar este archivo.
 
 ## Reglas operativas resumidas
 1. Comprobar Git, remoto en GitHub y rama activa (`dev`, nunca `main`) antes de editar.

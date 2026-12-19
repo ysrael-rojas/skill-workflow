@@ -17,6 +17,14 @@ Este repositorio sigue el **Contrato Universal de Desarrollo de Software (`skill
 - Tests: `{{TEST_CMD}}`
 - Build: `{{BUILD_CMD}}`
 
+## Comandos frecuentes (`swf`)
+- `swf commands` — Referencia rápida agrupada por escenario.
+- `swf guide` — Comandos recomendados de commit, push y PR (consola y web).
+- `swf log --asked "..." --done "..."` — Registra un micro-cambio en `docs/registro-cambios.md`.
+- `swf doctor` — Audita estado de Git, hooks, Capa A/B y versiones con sugerencias.
+- `swf release --check` — Checklist pre-release antes de abrir PR hacia `main`.
+- `swf update` — Actualiza Capa A local y hooks gestionados sin tocar este archivo.
+
 ## Reglas operativas resumidas
 1. Comprobar Git, remoto en GitHub y rama activa (`dev`, nunca `main`) antes de editar.
 2. **Micro-cambio** (1–2 archivos, copy/estilo/typo/docs o test aislado sin tocar BD, contratos, dependencias, CI/CD, permisos ni lógica crítica): implementar en `dev`, verificar y anotar en `docs/registro-cambios.md`.

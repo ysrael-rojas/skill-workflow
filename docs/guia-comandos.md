@@ -11,13 +11,19 @@ Esta guía reúne todos los comandos del CLI, sus subcomandos y recetas práctic
 | Comando | Descripción | Opciones principales |
 |---|---|---|
 | `swf install-global` | Instala Capa A global (`always_on`), la Skill global y el hook `SessionStart`. | `--repo <owner/repo>`, `--with-claude`, `--no-hook`, `--home <dir>`, `--dry-run` |
+| `swf uninstall-global` | Revierte de forma segura la instalación global preservando reglas y hooks propios del usuario. | `--home <dir>`, `--dry-run`, `--json` |
 | `swf init` | Inicializa el contrato en el repo actual (`dev`, `AGENTS.md`, `docs/registro-cambios.md`, `.githooks/`). | `--init-git`, `--force`, `--with-claude`, `--with-github`, `--with-env`, `--with-guide`, `--no-hooks`, `--repo <owner/repo>`, `--dry-run` |
 | `swf update` | Actualiza Capa A local y hooks gestionados sin tocar `AGENTS.md`, `docs/registro-cambios.md`, `.env.prod.example`, `ci.yml` ni `gitGuide`. | `--repo <owner/repo>`, `--dry-run` |
-| `swf doctor` | Audita Git, rama `dev`, remoto GitHub, Capa A/B, hooks, estado de `gitGuide` y versiones. | `--online`, `--json`, `--home <dir>` |
-| `swf check-update` | Compara versión del CLI, instalación global, proyecto y GitHub. | `--force-refresh`, `--repo <owner/repo>`, `--json` |
+| `swf commands` | Hoja de referencia rápida agrupada por escenario (alias: `list`, `cheat`). | `--color`, `--no-color`, `--json` |
+| `swf log` | Registra un micro-cambio en `docs/registro-cambios.md` autodetectando fecha, rama y archivos (bloquea en `main`/`master` sin `--ref`). | `--asked <texto>`, `--done <texto>`, `--files <a,b>`, `--ref <rama>`, `--date <YYYY-MM-DD HH:mm>`, `--dry-run`, `--json` |
+| `swf doctor` | Audita Git, rama `dev`, remoto GitHub, Capa A/B, hooks, `gitGuide` y versiones, con comandos recomendados para corregir avisos. | `--online`, `--release`, `--run-tests`, `--color`, `--no-color`, `--json`, `--home <dir>` |
+| `swf release --check` | Ejecuta el checklist pre-release antes de abrir PR hacia `main` (atajo: `swf doctor --release`). | `--check`, `--run-tests`, `--online`, `--color`, `--no-color`, `--json`, `--home <dir>` |
+| `swf check-update` | Compara versión del CLI, instalación global, proyecto y GitHub. | `--force-refresh`, `--online`, `--repo <owner/repo>`, `--json` |
 | `swf guide [subcmd]` | Muestra guía interactiva en terminal con colores únicos para `commit`, `push` y `PR` (consola y web). | `--shell <ps\|bash>`, `--base <rama>`, `--type <tipo>`, `--scope <alcance>`, `--msg <mensaje>`, `--color`, `--no-color`, `--json` |
-| `swf help` / `--help` | Muestra la ayuda rápida en terminal. | `-h` |
+| `swf help [cmd]` / `swf <cmd> --help` | Muestra la ayuda general o la ayuda contextual específica de un comando. | `-h` |
 | `swf version` / `--version` | Imprime la versión instalada del CLI. | `-v` |
+
+> **Validación de flags:** el CLI valida las opciones permitidas por cada comando; si escribes un flag inválido (ej. `swf init --with-githb`), muestra el error y sugiere el flag correcto.
 
 ---
 
@@ -67,7 +73,23 @@ swf init --init-git --with-github
 ```
 *(Añade `--with-guide` si quieres activar desde el primer día la ayuda automática del agente para commits y PRs.)*
 
-### B. Activar o consultar la ayuda de commit/push en `dev`
+### B. Consultar rápidamente todos los comandos o la ayuda de uno puntual
+```bash
+swf commands
+swf init --help
+swf help guide
+```
+
+### C. Registrar un micro-cambio en `dev`
+```bash
+# Autodetecta fecha, rama actual y archivos modificados
+swf log --asked "Corregir typo en título" --done "Actualizado README.md y verificado"
+
+# Simular sin escribir el archivo
+swf log --asked "Ajustar copy" --done "Editado src/app.mjs" --files "src/app.mjs" --dry-run
+```
+
+### D. Activar o consultar la ayuda de commit/push en `dev`
 ```bash
 # Activar en el proyecto (opcional, una sola vez)
 swf guide on
@@ -76,22 +98,29 @@ swf guide on
 swf guide
 ```
 
-### C. Personalizar el commit recomendado antes de copiarlo
+### E. Personalizar el commit recomendado antes de copiarlo
 ```bash
 swf guide commit --type feat --scope auth --msg "feat(auth): validar expiración de token"
 ```
 
-### D. Preparar un Pull Request de `dev` hacia `main` (o de `feat/*` a `dev`)
+### F. Verificar antes de liberar a `main` y preparar el Pull Request
 ```bash
-# En Windows (PowerShell) o Linux/macOS (Bash) según tu terminal:
-swf guide pr
+# Checklist pre-release rápido
+swf release --check
 
-# Forzar sintaxis Bash aunque estés en Windows:
-swf guide pr --shell bash
+# Incluye ejecución real de npm test
+swf release --check --run-tests
+
+# Atajo equivalente desde doctor
+swf doctor --release
+
+# Generar título, cuerpo, comando gh pr create y enlace web
+swf guide pr --base main
 ```
 
-### E. Auditar salud del repositorio y actualizar contrato local
+### G. Auditar salud del repositorio, actualizar o desinstalar globalmente
 ```bash
 swf doctor
 swf update
+swf uninstall-global --dry-run
 ```
