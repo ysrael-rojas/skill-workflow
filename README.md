@@ -1,7 +1,7 @@
 # `skill-workflow` — Contrato Universal de Desarrollo de Software
 
 [![CI](https://github.com/ysrael-rojas/skill-workflow/actions/workflows/ci.yml/badge.svg)](https://github.com/ysrael-rojas/skill-workflow/actions/workflows/ci.yml)
-![Versión](https://img.shields.io/badge/version-v1.4.0-blue)
+![Versión](https://img.shields.io/badge/version-v1.5.0-blue)
 ![Node](https://img.shields.io/badge/node-%3E%3D18-brightgreen)
 ![Zero deps](https://img.shields.io/badge/dependencies-0-success)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
@@ -18,6 +18,7 @@ Sistema de gobernanza **instalable desde GitHub en un comando** para trabajar co
 
 ```bash
 swf commands                                 # Referencia rápida en terminal (alias: list, cheat)
+swf status                                   # Resumen ejecutivo en 1 pantalla y siguiente paso
 swf install-global                           # Instalación global única (Capa A + Skill + hook)
 swf init                                     # Inicializa dev, AGENTS.md, changelog y .githooks/
 swf guide                                    # Comandos sugeridos de commit, push y PR
@@ -229,7 +230,8 @@ skill-workflow <comando> [opciones]   # o su alias corto: swf
 | `install-global` | Instala Capa A global (`always_on`), Skill global y hook `SessionStart`. | `--repo <owner/repo>`, `--with-claude`, `--no-hook`, `--home <dir>`, `--dry-run` |
 | `uninstall-global` | Revierte limpiamente el bloque marcado en `AGENTS.md`/`CLAUDE.md`, `hooks.json`, skills y `~/.skill-workflow/`. | `--home <dir>`, `--dry-run`, `--json` |
 | `init` | Inicializa el proyecto actual (`dev`, `AGENTS.md`, `docs/registro-cambios.md`, `.githooks/`, chequeo Git/GitHub). | `--init-git`, `--force`, `--with-claude`, `--with-github`, `--with-env`, `--with-guide`, `--no-hooks`, `--repo <owner/repo>`, `--dry-run` |
-| `update` | Actualiza Capa A local y hooks gestionados sin pisar tu perfil, tu changelog ni tu preferencia `gitGuide`. | `--repo <owner/repo>`, `--dry-run` |
+| `update` | Actualiza Capa A local y hooks gestionados (incluye candado anti-secretos) sin pisar tu perfil, tu changelog ni tu preferencia `gitGuide`. | `--repo <owner/repo>`, `--dry-run` |
+| `status` | Resumen ejecutivo de 1 pantalla: rama, sync `dev`/`main`, cambios, seguridad y siguiente paso. | `--color`, `--no-color`, `--json`, `--home <dir>` |
 | `guide [subcmd]` | Muestra ayuda guiada con colores únicos para commit, push y PR (consola `gh` + web GitHub). Subcomandos: `on`, `off`, `status`, `commit`, `push`, `pr`. | `--shell <ps\|bash>`, `--base <rama>`, `--type <tipo>`, `--scope <alcance>`, `--msg <texto>`, `--color`, `--no-color`, `--json` |
 | `log` | Registra un micro-cambio en `docs/registro-cambios.md` autodetectando fecha, rama y archivos (bloquea en `main`/`master` sin `--ref`). | `--asked <texto>`, `--done <texto>`, `--files <a,b>`, `--ref <rama>`, `--date <fecha>`, `--dry-run`, `--json` |
 | `commands` | Hoja de referencia rápida agrupada por escenario (alias: `list`, `cheat`). | `--color`, `--no-color`, `--json` |

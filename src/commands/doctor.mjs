@@ -2,7 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createGuideTheme, shouldUseColor } from '../colors.mjs';
 import { getGlobalPaths } from '../constants.mjs';
-import { inspectBranchDivergence, inspectGitStatus } from '../git.mjs';
+import {
+  checkGitHubBranchProtection,
+  inspectBranchDivergence,
+  inspectGitStatus,
+  isPathIgnoredByGit,
+  parseGitHubRepoSlug
+} from '../git.mjs';
 import { checkForUpdates, readJsonIfExists } from '../update-check.mjs';
 import { runReleaseCheck } from './release.mjs';
 
@@ -118,6 +124,38 @@ export async function runDoctor(flags = {}, cwd = process.cwd()) {
       add('WARN', 'github-remote', `Remoto "origin" configurado (${git.originUrl}), no es GitHub.`);
     } else {
       add('OK', 'github-remote', `Conectado a GitHub: ${git.originUrl} (recuerda activar Branch Protection en "main").`);
+      if (online) {
+        const slug = parseGitHubRepoSlug(git.originUrl);
+        const bp = checkGitHubBranchProtection(slug, 'main');
+        if (bp.checked && bp.protected) {
+          add('OK', 'branch-protection', `Rama "main" protegida en GitHub (${bp.source}).`);
+        } else if (bp.checked && !bp.protected) {
+          const settingsUrl = `https://github.com/${slug}/settings/branches`;
+          add(
+            'WARN',
+            'branch-protection',
+            'Rama "main" NO tiene Branch Protection ni Rulesets en GitHub.',
+            settingsUrl
+          );
+        } else {
+          add(
+            'OK',
+            'branch-protection',
+            'No se pudo consultar Branch Protection (requiere gh autenticado y red; verifica manualmente en GitHub).'
+          );
+        }
+      }
+    }
+
+    if (isPathIgnoredByGit(cwd, '.env')) {
+      add('OK', 'gitignore-secrets', 'Archivos .env protegidos en .gitignore.');
+    } else {
+      add(
+        'WARN',
+        'gitignore-secrets',
+        'El patrón ".env" no está ignorado en .gitignore (riesgo al ejecutar "git add .").',
+        'swf init'
+      );
     }
   }
 

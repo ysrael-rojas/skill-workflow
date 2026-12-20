@@ -116,6 +116,27 @@ function buildVerificationSteps(profile) {
   return steps;
 }
 
+function buildSecretScanStep() {
+  return [
+    '',
+    '      - name: Secret scan (tracked files & patterns)',
+    '        shell: bash',
+    '        run: |',
+    '          set -e',
+    '          bad_files=$(git ls-files | grep -iE "(^|/)(credentials\\.json|secrets\\.json|id_rsa|id_ed25519|.*\\.pem|.*\\.key|\\.env(\\..*)?)$" | grep -ivE "(^|/)\\.env\\.(example|prod\\.example|sample|template)$" || true)',
+    '          if [ -n "$bad_files" ]; then',
+    '            echo "ERROR: Sensitive files tracked in repository:" >&2',
+    '            echo "$bad_files" >&2',
+    '            exit 1',
+    '          fi',
+    "          pattern='-----BEGIN (RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|sk_live_[0-9A-Za-z]{24,}'",
+    '          if git grep -n -I -E -e "$pattern" -- . \':!.githooks/*\' \':!.github/workflows/ci.yml\'; then',
+    '            echo "ERROR: Potential secret or API key detected in tracked files." >&2',
+    '            exit 1',
+    '          fi'
+  ];
+}
+
 export function renderCiWorkflow(profile) {
   const lines = [
     'name: CI',
@@ -136,6 +157,7 @@ export function renderCiWorkflow(profile) {
     '    runs-on: ubuntu-latest',
     '    steps:',
     ...buildSetupSteps(profile),
+    ...buildSecretScanStep(),
     ...buildVerificationSteps(profile)
   ];
 

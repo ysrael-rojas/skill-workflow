@@ -9,14 +9,16 @@ import {
   configureHooksPath,
   ensureDevBranch,
   initGitRepo,
-  inspectGitStatus
+  inspectGitStatus,
+  isPathIgnoredByGit
 } from '../git.mjs';
 import { renderCiWorkflow } from '../ci-template.mjs';
 import {
   normalizeLf,
   readContractContent,
   readTemplate,
-  renderTemplate
+  renderTemplate,
+  upsertGitignoreSecretsBlock
 } from '../templates.mjs';
 
 function writeFileManaged(filePath, content, { force = false, dryRun = false, alwaysOverwrite = false, executable = false } = {}) {
@@ -162,6 +164,27 @@ export async function runInit(flags = {}, cwd = process.cwd()) {
     skipped.push('docs/registro-cambios.md (ya existe)');
   } else {
     createdOrUpdated.push(`docs/registro-cambios.md (${logStatus})`);
+  }
+
+  // Bloque seguro anti-secretos en .gitignore (sin borrar reglas existentes)
+  const gitignorePath = path.join(cwd, '.gitignore');
+  const gitignoreExists = fs.existsSync(gitignorePath);
+  const existingGitignore = gitignoreExists ? fs.readFileSync(gitignorePath, 'utf8') : '';
+  const envAlreadyIgnored = git.isRepo
+    ? isPathIgnoredByGit(cwd, '.env')
+    : /^\.env\s*$/m.test(existingGitignore);
+  if (!gitignoreExists || !envAlreadyIgnored) {
+    const updatedGitignore = upsertGitignoreSecretsBlock(existingGitignore);
+    if (updatedGitignore !== normalizeLf(existingGitignore)) {
+      if (!dryRun) {
+        fs.writeFileSync(gitignorePath, updatedGitignore, 'utf8');
+      }
+      createdOrUpdated.push(`.gitignore (secrets block ${gitignoreExists ? 'updated' : 'created'})`);
+    } else {
+      skipped.push('.gitignore (bloque de secretos ya presente)');
+    }
+  } else {
+    skipped.push('.gitignore (.env ya protegido)');
   }
 
   if (withEnv || profile.hasPersistence) {
