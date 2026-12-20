@@ -2,7 +2,12 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createGuideTheme, shouldUseColor } from '../colors.mjs';
-import { inspectGitStatus, inspectWorkingTree, isSensitiveFile } from '../git.mjs';
+import {
+  inspectBranchDivergence,
+  inspectGitStatus,
+  inspectWorkingTree,
+  isSensitiveFile
+} from '../git.mjs';
 import { normalizeLf } from '../templates.mjs';
 import { checkForUpdates, readJsonIfExists } from '../update-check.mjs';
 
@@ -168,6 +173,27 @@ export async function runReleaseCheck(flags = {}, cwd = process.cwd()) {
       );
     }
 
+    // 2b. Alineación entre dev y main
+    if (git.hasDev && git.hasMain) {
+      const div = inspectBranchDivergence(cwd, 'dev', 'main');
+      if (div.comparable) {
+        if (div.rightAhead > 0) {
+          add(
+            'WARN',
+            'branch-sync',
+            `"${div.rightRef}" está ${div.rightAhead} commit(s) por delante de "dev"; conviene sincronizar antes o después del release.`,
+            `git switch dev && git merge ${div.rightRef}`
+          );
+        } else {
+          add(
+            'OK',
+            'branch-sync',
+            `"dev" incluye todos los commits de "${div.rightRef}" (${div.leftAhead} commit(s) nuevos para liberar).`
+          );
+        }
+      }
+    }
+
     // 3. Árbol de trabajo limpio
     const wt = inspectWorkingTree(cwd);
     if (wt.files.length === 0) {
@@ -327,6 +353,9 @@ export async function runReleaseCheck(flags = {}, cwd = process.cwd()) {
   } else {
     console.log(theme.ok('Listo para preparar Pull Request hacia main:'));
     console.log(`  ${theme.cmd('swf guide pr --base main')}`);
+    console.log(
+      theme.dim('  Incluye también el bloque [POST-MERGE] (tag y alineación main -> dev) para ejecutar tras el Merge en GitHub.')
+    );
   }
 
   return hasFail ? 1 : 0;

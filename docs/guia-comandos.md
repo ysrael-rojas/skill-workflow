@@ -40,7 +40,7 @@ Por defecto, el modo automático en el proyecto viene **apagado** (`"gitGuide": 
 | `swf guide` | Vista completa contextual (`commit` + `push` + `pr`) adaptada al estado actual de tu repo. |
 | `swf guide commit` | Recomienda un nombre de commit (Conventional Commits) según tus archivos y rama, y te da los comandos listos para copiar. Si detecta posibles secretos (`.env`, `*.key`, `*.pem`), los excluye automáticamente. |
 | `swf guide push` | Te da el comando exacto de `git push` (o `git push -u origin <rama>` / `git pull --ff-only` si estás atrás). |
-| `swf guide pr` | Genera **título + cuerpo Markdown** sugerido del PR, el comando listo para **`gh pr create`** (PowerShell o Bash) **y** el enlace directo + pasos para crearlo desde la **web de GitHub**. Si estás en `hotfix/*`, incluye además los comandos de back-merge obligatorio a `dev`. |
+| `swf guide pr` | Genera **título + cuerpo Markdown** sugerido del PR, el comando listo para **`gh pr create`** (PowerShell o Bash), el enlace directo + pasos para la **web de GitHub** y la fase **`[POST-MERGE]`** (tag `vX.Y.Z`, alineación `main → dev`, limpieza de ramas y avisos de BD / actualización global en `skill-workflow`). |
 | `swf guide on` | Activa `"gitGuide": true` en `.agents/skill-workflow.json`. |
 | `swf guide off` | Apaga `"gitGuide": false` en `.agents/skill-workflow.json`. |
 | `swf guide status` | Muestra si el modo automático está activo o apagado en el proyecto. |
@@ -114,9 +114,11 @@ swf release --check --run-tests
 # Atajo equivalente desde doctor
 swf doctor --release
 
-# Generar título, cuerpo, comando gh pr create y enlace web
+# Generar título, cuerpo, comando gh pr create, enlace web y pasos [POST-MERGE]
 swf guide pr --base main
 ```
+
+> **Consejo para mantener `main` y `dev` alineadas:** en GitHub, usa **"Create a merge commit"** (no *Squash and merge*) en PRs `dev → main`, y después ejecuta el bloque `[POST-MERGE]` (`git merge main` en `dev`). `swf doctor` y `swf release --check` te avisan automáticamente con `branch-sync` si `main` queda por delante de `dev`.
 
 ### G. Auditar salud del repositorio, actualizar o desinstalar globalmente
 ```bash

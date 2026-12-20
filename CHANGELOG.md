@@ -4,6 +4,16 @@ Todos los cambios notables de `skill-workflow` se documentan en este archivo.
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
+## [1.4.0] - 2026-12-19
+
+### Añadido
+- Fase **`[POST-MERGE]`** en `swf guide pr` (y objeto `pr.postMerge` en `--json`):
+  - En releases `dev → main`: sugiere actualizar `main`, crear/subir el tag `v<version>` si aún no existe en Git, volver a `dev`, ejecutar `git merge main` + `git push origin dev` para mantener ambas ramas alineadas, recordatorio de usar **"Create a merge commit"** en GitHub, aviso de migraciones si `hasPersistence: true` y actualización global si el repo es `skill-workflow`.
+  - En PRs diarios (`feat/*`, `fix/*`, etc. → `dev`): sugiere actualizar `dev` y eliminar la rama temporal (`git branch -d <rama>`).
+  - En `hotfix/*` → `main`: integra el flujo post-merge con el back-merge obligatorio a `dev`, tag opcional y limpieza de rama temporal (manteniendo `pr.backMergeCommands`).
+- Nuevo check **`branch-sync`** en `swf doctor` y `swf release --check` para detectar cuándo `main` tiene commits aún no traídos a `dev`, recomendando `git switch dev && git merge main`.
+- Helpers de solo lectura `hasGitTag` e `inspectBranchDivergence` en `src/git.mjs`.
+
 ## [1.3.0] - 2026-12-19
 
 ### Añadido

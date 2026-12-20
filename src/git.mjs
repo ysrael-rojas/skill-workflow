@@ -383,3 +383,59 @@ export function inspectBranchRange(cwd, baseBranch) {
     changedFiles
   };
 }
+
+/**
+ * Checks whether a Git tag exists locally in the repository.
+ */
+export function hasGitTag(cwd, tagName) {
+  if (!tagName || typeof tagName !== 'string') return false;
+  return runGit(cwd, ['show-ref', '--verify', '--quiet', `refs/tags/${tagName}`]).ok;
+}
+
+/**
+ * Computes ahead/behind commit counts between two branches (defaults to dev vs main).
+ */
+export function inspectBranchDivergence(cwd, leftBranch = 'dev', rightBranch = 'main') {
+  const empty = {
+    comparable: false,
+    leftRef: null,
+    rightRef: null,
+    leftAhead: 0,
+    rightAhead: 0
+  };
+
+  if (!leftBranch || !rightBranch) return empty;
+  if (!runGit(cwd, ['show-ref', '--verify', '--quiet', `refs/heads/${leftBranch}`]).ok) {
+    return empty;
+  }
+
+  let rightRef = null;
+  if (runGit(cwd, ['show-ref', '--verify', '--quiet', `refs/heads/${rightBranch}`]).ok) {
+    rightRef = rightBranch;
+  } else if (runGit(cwd, ['show-ref', '--verify', '--quiet', `refs/remotes/origin/${rightBranch}`]).ok) {
+    rightRef = `origin/${rightBranch}`;
+  } else if (rightBranch === 'main') {
+    if (runGit(cwd, ['show-ref', '--verify', '--quiet', 'refs/heads/master']).ok) {
+      rightRef = 'master';
+    } else if (runGit(cwd, ['show-ref', '--verify', '--quiet', 'refs/remotes/origin/master']).ok) {
+      rightRef = 'origin/master';
+    }
+  }
+
+  if (!rightRef) return empty;
+
+  const countsRes = runGit(cwd, ['rev-list', '--left-right', '--count', `${leftBranch}...${rightRef}`]);
+  if (!countsRes.ok || !countsRes.stdout) return empty;
+
+  const parts = countsRes.stdout.split(/\s+/);
+  const leftAhead = Number.parseInt(parts[0], 10) || 0;
+  const rightAhead = Number.parseInt(parts[1], 10) || 0;
+
+  return {
+    comparable: true,
+    leftRef: leftBranch,
+    rightRef,
+    leftAhead,
+    rightAhead
+  };
+}

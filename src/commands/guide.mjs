@@ -133,7 +133,28 @@ function renderGuideText(data, sectionFilter, theme) {
       });
     }
 
-    if (data.pr.backMergeCommands.length > 0) {
+    if (data.pr.postMerge && data.pr.postMerge.commands.length > 0) {
+      lines.push('');
+      if (data.pr.postMerge.mode === 'hotfix') {
+        lines.push(renderSectionHeader(theme, 'POST-MERGE / BACK-MERGE OBLIGATORIO (hotfix -> main -> dev)'));
+        for (const note of data.pr.postMerge.notes) {
+          lines.push(theme.danger(`! ${note}`));
+        }
+        lines.push(theme.dim('  Ejecuta después de hacer Merge en GitHub:'));
+        lines.push(...renderCommandsBlock(theme, data.pr.postMerge.commands));
+      } else {
+        const postTitle =
+          data.pr.postMerge.mode === 'release'
+            ? `POST-MERGE (TAG Y ALINEACIÓN ${data.pr.baseBranch} -> dev)`
+            : 'POST-MERGE (ACTUALIZAR Y LIMPIAR RAMA)';
+        lines.push(renderSectionHeader(theme, postTitle));
+        for (const note of data.pr.postMerge.notes) {
+          lines.push(theme.dim(`  ${note}`));
+        }
+        lines.push(theme.dim('  Ejecuta después de hacer Merge en GitHub:'));
+        lines.push(...renderCommandsBlock(theme, data.pr.postMerge.commands));
+      }
+    } else if (data.pr.backMergeCommands.length > 0) {
       lines.push('');
       lines.push(renderSectionHeader(theme, 'BACK-MERGE OBLIGATORIO (hotfix -> dev)'));
       lines.push(theme.danger('! Después de fusionar el hotfix en main, sincroniza dev inmediatamente:'));

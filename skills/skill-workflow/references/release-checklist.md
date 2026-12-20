@@ -20,9 +20,14 @@ Usa este runbook cuando el usuario solicite liberar cambios a producción (`main
    - Esperar aprobación explícita para hacer el merge/PR hacia `main`.
 5. **Merge o Pull Request controlado:**
    - Preferir Pull Request en GitHub de `dev` hacia `main` (sin `--force`).
+   - En GitHub usar **"Create a merge commit"** (no *Squash and merge*) entre `dev` y `main` para mantener ambas ramas alineadas sin conflictos futuros.
    - Si se hace merge local: `git switch main && git merge --no-ff dev` (el hook `pre-commit` lo permite porque proviene de `dev`).
-6. **Post-release:**
+6. **Post-merge (cierre de release y alineación `main` ↔ `dev`):**
+   - Actualizar `main` local (`git switch main && git pull --ff-only origin main`).
+   - Si hay nueva versión sin tag, crear y subir el tag (`git tag -a vX.Y.Z -m "Release vX.Y.Z" && git push origin vX.Y.Z`).
+   - Resincronizar `dev` con el merge commit de `main` (`git switch dev && git merge main && git push origin dev`).
    - Aplicar únicamente migraciones versionadas en producción (nunca `db:seed` de prueba).
+   - *(Tip: `swf guide pr --base main` genera estos comandos listos para copiar en la sección `[POST-MERGE]`.)*
 
 ---
 

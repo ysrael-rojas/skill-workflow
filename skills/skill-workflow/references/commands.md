@@ -12,7 +12,7 @@ Usa esta referencia para orientar al usuario con los comandos exactos del CLI de
 | `swf init` | Inicializa el proyecto (`dev`, `AGENTS.md`, `docs/registro-cambios.md`, `.githooks/`) | `--init-git`, `--force`, `--with-claude`, `--with-github`, `--with-env`, `--with-guide`, `--no-hooks`, `--dry-run` |
 | `swf update` | Actualiza Capa A local y hooks sin pisar `AGENTS.md`, changelog ni `gitGuide` | `--repo <owner/repo>`, `--dry-run` |
 | `swf log` | Registra un micro-cambio en `docs/registro-cambios.md` autodetectando rama, fecha y archivos | `--asked <texto>`, `--done <texto>`, `--files <a,b>`, `--ref <rama>`, `--date <fecha>`, `--dry-run`, `--json` |
-| `swf doctor` | Audita Git, rama `dev`, remoto `origin`, hooks, `gitGuide`, versiones y sugiere comandos de corrección | `--online`, `--release`, `--run-tests`, `--color`, `--no-color`, `--json`, `--home <dir>` |
+| `swf doctor` | Audita Git, rama `dev`, alineación `branch-sync` (`main` vs `dev`), remoto `origin`, hooks, `gitGuide`, versiones y sugiere comandos de corrección | `--online`, `--release`, `--run-tests`, `--color`, `--no-color`, `--json`, `--home <dir>` |
 | `swf release --check` | Ejecuta verificación pre-release antes de abrir PR hacia `main` (atajo: `swf doctor --release`) | `--check`, `--run-tests`, `--online`, `--color`, `--no-color`, `--json`, `--home <dir>` |
 | `swf check-update` | Compara versiones local, global y de GitHub | `--force-refresh`, `--online`, `--repo <owner/repo>`, `--json` |
 | `swf guide [subcmd]` | Genera comandos de commit, push y PR (consola `gh` + web GitHub) con colores únicos | `--shell ps\|bash`, `--base <rama>`, `--type <tipo>`, `--scope <alcance>`, `--msg <texto>`, `--color`, `--no-color`, `--json` |
@@ -25,7 +25,7 @@ Usa esta referencia para orientar al usuario con los comandos exactos del CLI de
 | `swf guide` | Muestra vista contextual (`commit` + `push` + `pr`) según el estado real del repo |
 | `swf guide commit` | Recomienda mensaje Conventional Commit y comandos `git add` / `git commit` (excluye posibles secretos) |
 | `swf guide push` | Genera comandos de sincronización/push y verifica `origin` y upstream |
-| `swf guide pr` | Genera título, cuerpo Markdown, comando `gh pr create` y URL directa + pasos en GitHub Web |
+| `swf guide pr` | Genera título, cuerpo Markdown, comando `gh pr create`, URL Web y bloque `[POST-MERGE]` (tag, alineación `main → dev` o limpieza de rama temporal) |
 | `swf guide on` | Activa `gitGuide: true` en `.agents/skill-workflow.json` (el agente muestra ayuda al cerrar cambios) |
 | `swf guide off` | Desactiva `gitGuide: false` (valor por defecto) |
 | `swf guide status` | Consulta si el modo automático `gitGuide` está activo o apagado |
