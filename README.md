@@ -1,7 +1,7 @@
 # `skill-workflow` — Contrato Universal de Desarrollo de Software
 
 [![CI](https://github.com/ysrael-rojas/skill-workflow/actions/workflows/ci.yml/badge.svg)](https://github.com/ysrael-rojas/skill-workflow/actions/workflows/ci.yml)
-![Versión](https://img.shields.io/badge/version-v1.3.0-blue)
+![Versión](https://img.shields.io/badge/version-v1.4.0-blue)
 ![Node](https://img.shields.io/badge/node-%3E%3D18-brightgreen)
 ![Zero deps](https://img.shields.io/badge/dependencies-0-success)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)

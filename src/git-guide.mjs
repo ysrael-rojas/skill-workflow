@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  hasGitTag,
   inspectBranchRange,
   inspectGitStatus,
   inspectUpstream,
@@ -516,9 +517,145 @@ function buildGhCommand({ base, head, title, body, shell }) {
 }
 
 /**
- * Builds Pull Request guidance (title, Markdown body, gh CLI command, and GitHub Web URL/steps).
+ * Builds post-merge guidance (tag creation, main -> dev alignment, branch cleanup, and contextual notes).
  */
-export function buildPrSection({ cwd, git, workingTree, range, baseBranch, shell, ghAvailable }) {
+export function buildPostMergeSection({
+  cwd,
+  git,
+  head,
+  baseBranch,
+  isHotfix,
+  ghAvailable,
+  manifest
+}) {
+  if (!git.isRepo || !head || head === baseBranch) {
+    return {
+      mode: 'none',
+      suggestedTag: null,
+      tagAlreadyExists: false,
+      commands: [],
+      notes: []
+    };
+  }
+
+  const pkg = readJsonIfExists(path.join(cwd, 'package.json'));
+  const rawVersion =
+    typeof pkg?.version === 'string' && /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(pkg.version.trim())
+      ? pkg.version.trim()
+      : null;
+  const suggestedTag = rawVersion ? `v${rawVersion}` : null;
+  const tagAlreadyExists = suggestedTag ? hasGitTag(cwd, suggestedTag) : false;
+  const repoSlug = parseGitHubRepoSlug(git.originUrl) || manifest?.repo || 'ysrael-rojas/skill-workflow';
+
+  if (isHotfix) {
+    const commands = [
+      `git switch ${baseBranch}`,
+      `git pull --ff-only origin ${baseBranch}`
+    ];
+    if (suggestedTag && !tagAlreadyExists) {
+      commands.push(`git tag -a ${suggestedTag} -m "Release ${suggestedTag}"`);
+      commands.push(`git push origin ${suggestedTag}`);
+    }
+    commands.push(
+      'git switch dev',
+      'git pull --ff-only origin dev',
+      `git merge --no-ff ${baseBranch}`,
+      'git push origin dev',
+      `git branch -d ${head}`
+    );
+
+    const notes = [
+      'Después de fusionar el hotfix en producción, sincroniza dev inmediatamente y elimina la rama temporal.'
+    ];
+    if (suggestedTag && tagAlreadyExists) {
+      notes.push(
+        `El tag ${suggestedTag} ya existe en este repo; incrementa la versión si corresponde a un nuevo release.`
+      );
+    }
+    if (manifest?.hasPersistence) {
+      notes.push(
+        'Si el hotfix incluye migraciones de BD, aplica solo migraciones versionadas tras confirmar backup (nunca seeds).'
+      );
+    }
+
+    return {
+      mode: 'hotfix',
+      suggestedTag,
+      tagAlreadyExists,
+      commands,
+      notes
+    };
+  }
+
+  if (baseBranch === 'main' || baseBranch === 'master') {
+    const commands = [
+      `git switch ${baseBranch}`,
+      `git pull --ff-only origin ${baseBranch}`
+    ];
+    if (suggestedTag && !tagAlreadyExists) {
+      commands.push(`git tag -a ${suggestedTag} -m "Release ${suggestedTag}"`);
+      commands.push(`git push origin ${suggestedTag}`);
+    }
+    if (git.hasDev || head === 'dev') {
+      commands.push('git switch dev');
+      commands.push(`git merge ${baseBranch}`);
+      commands.push('git push origin dev');
+    }
+    if (pkg?.name === 'skill-workflow') {
+      commands.push(`npm install -g github:${repoSlug}#${baseBranch}`);
+      commands.push('swf install-global');
+    }
+
+    const notes = [
+      'En GitHub usa "Create a merge commit" (no Squash and merge) entre dev y main para mantener ambas ramas alineadas sin conflictos.'
+    ];
+    if (suggestedTag && !tagAlreadyExists && ghAvailable) {
+      notes.push(`Opcional (GitHub Release): gh release create ${suggestedTag} --generate-notes`);
+    }
+    if (suggestedTag && tagAlreadyExists) {
+      notes.push(
+        `El tag ${suggestedTag} ya existe localmente; incrementa package.json si vas a publicar una nueva versión.`
+      );
+    }
+    if (manifest?.hasPersistence) {
+      notes.push(
+        'Post-release con BD: aplica únicamente migraciones versionadas en producción tras backup verificado (nunca seeds).'
+      );
+    }
+    if (pkg?.name === 'skill-workflow') {
+      notes.push(
+        'Por tratarse del repo skill-workflow, al finalizar actualiza tu CLI y configuración global.'
+      );
+    }
+
+    return {
+      mode: 'release',
+      suggestedTag,
+      tagAlreadyExists,
+      commands,
+      notes
+    };
+  }
+
+  return {
+    mode: 'feature',
+    suggestedTag: null,
+    tagAlreadyExists: false,
+    commands: [
+      `git switch ${baseBranch}`,
+      `git pull --ff-only origin ${baseBranch}`,
+      `git branch -d ${head}`
+    ],
+    notes: [
+      'Tras aprobar y mergear el PR en GitHub, actualiza la rama base y limpia la rama temporal.'
+    ]
+  };
+}
+
+/**
+ * Builds Pull Request guidance (title, Markdown body, gh CLI command, GitHub Web URL/steps, and post-merge steps).
+ */
+export function buildPrSection({ cwd, git, workingTree, range, baseBranch, shell, ghAvailable, manifest = null }) {
   if (!git.isRepo) {
     return {
       needed: false,
@@ -531,6 +668,13 @@ export function buildPrSection({ cwd, git, workingTree, range, baseBranch, shell
       webUrl: null,
       webSteps: [],
       backMergeCommands: [],
+      postMerge: {
+        mode: 'none',
+        suggestedTag: null,
+        tagAlreadyExists: false,
+        commands: [],
+        notes: []
+      },
       notes: ['No es un repositorio Git; no aplica guía de Pull Request.']
     };
   }
@@ -610,6 +754,16 @@ export function buildPrSection({ cwd, git, workingTree, range, baseBranch, shell
     notes.push('GitHub CLI ("gh") no se detectó en PATH; puedes instalarlo o usar la Opción B (GitHub Web).');
   }
 
+  const postMerge = buildPostMergeSection({
+    cwd,
+    git,
+    head,
+    baseBranch,
+    isHotfix,
+    ghAvailable,
+    manifest
+  });
+
   return {
     needed: head !== baseBranch && (commits.length > 0 || workingTree.files.length > 0),
     baseBranch,
@@ -623,6 +777,7 @@ export function buildPrSection({ cwd, git, workingTree, range, baseBranch, shell
     webUrl,
     webSteps,
     backMergeCommands,
+    postMerge,
     notes
   };
 }
@@ -673,7 +828,8 @@ export function buildGitGuideData(cwd, flags = {}) {
     range,
     baseBranch,
     shell,
-    ghAvailable
+    ghAvailable,
+    manifest
   });
 
   return {

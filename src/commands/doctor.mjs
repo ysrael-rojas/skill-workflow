@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createGuideTheme, shouldUseColor } from '../colors.mjs';
 import { getGlobalPaths } from '../constants.mjs';
-import { inspectGitStatus } from '../git.mjs';
+import { inspectBranchDivergence, inspectGitStatus } from '../git.mjs';
 import { checkForUpdates, readJsonIfExists } from '../update-check.mjs';
 import { runReleaseCheck } from './release.mjs';
 
@@ -85,6 +85,26 @@ export async function runDoctor(flags = {}, cwd = process.cwd()) {
       }
     } else if (git.currentBranch) {
       add('OK', 'active-branch', `Rama activa: "${git.currentBranch}".`);
+    }
+
+    if (git.hasCommits && git.hasDev && git.hasMain) {
+      const div = inspectBranchDivergence(cwd, 'dev', 'main');
+      if (div.comparable) {
+        if (div.rightAhead > 0) {
+          add(
+            'WARN',
+            'branch-sync',
+            `"${div.rightRef}" está ${div.rightAhead} commit(s) por delante de "dev" (probable merge en GitHub pendiente de sincronizar).`,
+            `git switch dev && git merge ${div.rightRef}`
+          );
+        } else {
+          add(
+            'OK',
+            'branch-sync',
+            `Rama "dev" alineada con "${div.rightRef}" (${div.leftAhead} commit(s) adelante en dev).`
+          );
+        }
+      }
     }
 
     if (!git.originUrl) {
