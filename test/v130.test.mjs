@@ -208,10 +208,10 @@ test('swf release --check and swf doctor --release validate branch, clean tree, 
   assert.ok(dirtyData.recommendations.includes('swf guide commit'));
   fs.rmSync(path.join(dir, 'dirty.txt'));
 
-  // Tracked .env fails sensitive-files check
+  // Tracked .env fails sensitive-files check (use -f since init protects .env in .gitignore)
   fs.writeFileSync(path.join(dir, '.env'), 'SECRET=123\n', 'utf8');
-  execFileSync('git', ['add', '.env'], { cwd: dir });
-  execFileSync('git', ['commit', '-m', 'chore: accidental env'], { cwd: dir, stdio: 'ignore' });
+  execFileSync('git', ['add', '-f', '.env'], { cwd: dir });
+  execFileSync('git', ['commit', '--no-verify', '-m', 'chore: accidental env'], { cwd: dir, stdio: 'ignore' });
   const envRes = runCli(['release', '--check', '--home', homeDir, '--json'], dir);
   assert.equal(envRes.status, 1);
   const envData = JSON.parse(envRes.stdout);

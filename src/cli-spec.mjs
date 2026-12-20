@@ -112,6 +112,19 @@ export const COMMAND_SPECS = {
       'swf update --repo ysrael-rojas/skill-workflow'
     ]
   },
+  status: {
+    name: 'status',
+    aliases: [],
+    usage: 'swf status [opciones]',
+    short: 'Resumen ejecutivo de rama, sync, cambios, seguridad y siguiente paso.',
+    summary: 'Muestra en una pantalla el estado de la rama activa, alineación dev/main, archivos modificados/sensibles, hooks, .gitignore y el siguiente comando recomendado.',
+    flags: ['color', 'no-color', 'json', 'home', 'help'],
+    examples: [
+      'swf status',
+      'swf status --no-color',
+      'swf status --json'
+    ]
+  },
   guide: {
     name: 'guide',
     aliases: [],
@@ -239,7 +252,7 @@ export const COMMAND_GROUPS = [
   {
     id: 'daily',
     title: 'Día a día (Git, micro-cambios y PR)',
-    commands: ['guide', 'log', 'commands']
+    commands: ['status', 'guide', 'log', 'commands']
   },
   {
     id: 'quality',
@@ -365,6 +378,7 @@ export function formatGlobalHelp(packageName, packageVersion) {
     'uninstall-global',
     'init',
     'update',
+    'status',
     'guide',
     'log',
     'commands',

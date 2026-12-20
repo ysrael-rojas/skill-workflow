@@ -3,10 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createGuideTheme, shouldUseColor } from '../colors.mjs';
 import {
+  checkGitHubBranchProtection,
   inspectBranchDivergence,
   inspectGitStatus,
   inspectWorkingTree,
-  isSensitiveFile
+  isPathIgnoredByGit,
+  isSensitiveFile,
+  parseGitHubRepoSlug
 } from '../git.mjs';
 import { normalizeLf } from '../templates.mjs';
 import { checkForUpdates, readJsonIfExists } from '../update-check.mjs';
@@ -224,6 +227,39 @@ export async function runReleaseCheck(flags = {}, cwd = process.cwd()) {
       );
     } else {
       add('OK', 'github-remote', `Remoto GitHub configurado: ${git.originUrl}.`);
+      if (online) {
+        const slug = parseGitHubRepoSlug(git.originUrl);
+        const bp = checkGitHubBranchProtection(slug, 'main');
+        if (bp.checked && bp.protected) {
+          add('OK', 'branch-protection', `Rama "main" protegida en GitHub (${bp.source}).`);
+        } else if (bp.checked && !bp.protected) {
+          const settingsUrl = `https://github.com/${slug}/settings/branches`;
+          add(
+            'WARN',
+            'branch-protection',
+            'Rama "main" NO tiene Branch Protection ni Rulesets en GitHub.',
+            settingsUrl
+          );
+        } else {
+          add(
+            'OK',
+            'branch-protection',
+            'No se pudo consultar Branch Protection (requiere gh autenticado y red; verifica manualmente en GitHub).'
+          );
+        }
+      }
+    }
+
+    // 4b. Protección .env en .gitignore
+    if (isPathIgnoredByGit(cwd, '.env')) {
+      add('OK', 'gitignore-secrets', 'Archivos .env protegidos en .gitignore.');
+    } else {
+      add(
+        'WARN',
+        'gitignore-secrets',
+        'El patrón ".env" no está ignorado en .gitignore (riesgo al ejecutar "git add .").',
+        'swf init'
+      );
     }
 
     // 5. Archivos sensibles trackeados

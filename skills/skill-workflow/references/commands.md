@@ -7,6 +7,7 @@ Usa esta referencia para orientar al usuario con los comandos exactos del CLI de
 | Comando | Qué hace | Opciones clave |
 |---|---|---|
 | `swf commands` | Referencia rápida agrupada por escenario (alias: `list`, `cheat`) | `--color`, `--no-color`, `--json` |
+| `swf status` | Resumen ejecutivo de rama, sync `dev`/`main`, cambios, seguridad y siguiente paso | `--color`, `--no-color`, `--json`, `--home <dir>` |
 | `swf install-global` | Instala Capa A global (`always_on`), skill y hook `SessionStart` | `--repo <owner/repo>`, `--with-claude`, `--no-hook`, `--home <dir>`, `--dry-run` |
 | `swf uninstall-global` | Revierte de forma segura la instalación global preservando reglas y hooks propios | `--home <dir>`, `--dry-run`, `--json` |
 | `swf init` | Inicializa el proyecto (`dev`, `AGENTS.md`, `docs/registro-cambios.md`, `.githooks/`) | `--init-git`, `--force`, `--with-claude`, `--with-github`, `--with-env`, `--with-guide`, `--no-hooks`, `--dry-run` |

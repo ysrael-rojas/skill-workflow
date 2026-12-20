@@ -17,6 +17,7 @@ import { runInit } from '../src/commands/init.mjs';
 import { runInstallGlobal } from '../src/commands/install-global.mjs';
 import { runLog } from '../src/commands/log.mjs';
 import { runRelease } from '../src/commands/release.mjs';
+import { runStatus } from '../src/commands/status.mjs';
 import { runUninstallGlobal } from '../src/commands/uninstall-global.mjs';
 import { runUpdate } from '../src/commands/update.mjs';
 
@@ -176,6 +177,9 @@ async function main() {
       break;
     case 'guide':
       exitCode = await runGuide(subcommand, flags, process.cwd());
+      break;
+    case 'status':
+      exitCode = await runStatus(flags, process.cwd());
       break;
     case 'commands':
       exitCode = await runCommands(flags);

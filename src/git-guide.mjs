@@ -512,7 +512,7 @@ function buildGhCommand({ base, head, title, body, shell }) {
     "$prBody = @'",
     safeBody,
     "'@",
-    `gh pr create --base ${quoteArg(base, 'ps')} --head ${quoteArg(head, 'ps')} --title ${quoteArg(title, 'ps')} --body $prBody`
+    `$prBody | gh pr create --base ${quoteArg(base, 'ps')} --head ${quoteArg(head, 'ps')} --title ${quoteArg(title, 'ps')} --body-file -`
   ].join('\n');
 }
 

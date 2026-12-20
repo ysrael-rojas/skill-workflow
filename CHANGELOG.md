@@ -4,6 +4,23 @@ Todos los cambios notables de `skill-workflow` se documentan en este archivo.
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
+## [1.5.0] - 2026-12-19
+
+### Añadido
+- **Candado anti-secretos Capa 2** en `templates/githooks/pre-commit` y `.githooks/pre-commit` (en cualquier rama, incluida `dev`):
+  - Bloquea archivos sensibles en staging (`.env`, `.env.*` salvo plantillas `.env.example`/`.env.prod.example`/`.env.sample`/`.env.template`, `*.pem`, `*.key`, `id_rsa`, `id_ed25519`, `credentials.json`, `secrets.json`).
+  - Escanea líneas añadidas en staging con patrones de alta precisión (llaves privadas, `ghp_`, `github_pat_`, `gho_`, `AKIA...`, `AIza...`, `sk-...`, `sk_live_`, `xox[baprs]-`).
+  - Incluye instrucciones accionables (`git reset HEAD`) y escape explícito `SKILL_WORKFLOW_ALLOW_SECRETS=1`.
+- **Bloque inteligente de secretos en `.gitignore`** durante `swf init` (`# skill-workflow:secrets:start/end`), preservando reglas previas del usuario e idempotente.
+- **Chequeo `gitignore-secrets`** en `swf doctor` y `swf release --check` usando `git check-ignore -q .env`.
+- **Verificación real de Branch Protection / Rulesets (`branch-protection`)** en `swf doctor --online` y `swf release --check --online` vía `gh api` (con degradación segura si no hay red o permisos).
+- **Seguridad Capa 3 en CI generado** (`src/ci-template.mjs`): nuevo paso `Secret scan (tracked files & patterns)` en `init --with-github`.
+- **Nuevo comando `swf status`**: vista ejecutiva en 1 pantalla de rama, sync `dev`/`main`, cambios, hooks, `.gitignore` y siguiente comando sugerido (`--color`, `--no-color`, `--json`).
+- **Paridad de hooks en `npm run check`** (`scripts/check.mjs`): comprueba que `.githooks/pre-commit` y `.githooks/pre-push` coincidan con `templates/githooks/*`.
+
+### Corregido
+- `swf guide pr --shell ps` ahora usa `$prBody | gh pr create ... --body-file -` para evitar errores de parseo de comillas dobles internas en Windows PowerShell 5.1.
+
 ## [1.4.0] - 2026-12-19
 
 ### Añadido

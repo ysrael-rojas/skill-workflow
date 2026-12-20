@@ -439,3 +439,59 @@ export function inspectBranchDivergence(cwd, leftBranch = 'dev', rightBranch = '
     rightAhead
   };
 }
+
+/**
+ * Checks whether a path is ignored by .gitignore / Git exclude rules.
+ */
+export function isPathIgnoredByGit(cwd, targetPath = '.env') {
+  if (!targetPath || typeof targetPath !== 'string') return false;
+  return runGit(cwd, ['check-ignore', '-q', targetPath]).ok;
+}
+
+/**
+ * Queries GitHub API via `gh` to check whether a branch has Branch Protection or active Rulesets.
+ */
+export function checkGitHubBranchProtection(repoSlug, branch = 'main') {
+  if (process.env.SKILL_WORKFLOW_SKIP_NETWORK === '1' || !repoSlug || !isGhAvailable()) {
+    return { checked: false, protected: null, source: null, reason: 'skipped' };
+  }
+
+  let protectionNotFound = false;
+  try {
+    execFileSync('gh', ['api', `repos/${repoSlug}/branches/${branch}/protection`], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: 4000
+    });
+    return { checked: true, protected: true, source: 'branch-protection', reason: null };
+  } catch (err) {
+    const details = `${err?.stderr || ''} ${err?.stdout || ''} ${err?.message || ''}`;
+    if (/404|not protected|Branch not protected/i.test(details)) {
+      protectionNotFound = true;
+    } else {
+      return { checked: false, protected: null, source: null, reason: 'unavailable' };
+    }
+  }
+
+  try {
+    const out = execFileSync('gh', ['api', `repos/${repoSlug}/rules/branches/${branch}`], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: 4000
+    });
+    const rules = JSON.parse(out || '[]');
+    if (Array.isArray(rules) && rules.length > 0) {
+      return { checked: true, protected: true, source: 'rulesets', reason: null };
+    }
+    if (protectionNotFound && Array.isArray(rules) && rules.length === 0) {
+      return { checked: true, protected: false, source: null, reason: 'not-configured' };
+    }
+  } catch {
+    if (protectionNotFound) {
+      return { checked: true, protected: false, source: null, reason: 'not-configured' };
+    }
+    return { checked: false, protected: null, source: null, reason: 'unavailable' };
+  }
+
+  return { checked: false, protected: null, source: null, reason: 'unavailable' };
+}

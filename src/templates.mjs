@@ -27,6 +27,47 @@ export function normalizeLf(content) {
   return content.replace(/\r\n/g, '\n');
 }
 
+export const SECRETS_GITIGNORE_START = '# skill-workflow:secrets:start';
+export const SECRETS_GITIGNORE_END = '# skill-workflow:secrets:end';
+
+export const SECRETS_GITIGNORE_BLOCK = [
+  SECRETS_GITIGNORE_START,
+  '.env',
+  '.env.*',
+  '!.env.example',
+  '!.env.prod.example',
+  '!.env.sample',
+  '!.env.template',
+  '*.pem',
+  '*.key',
+  'id_rsa',
+  'id_ed25519',
+  'credentials.json',
+  'secrets.json',
+  SECRETS_GITIGNORE_END
+].join('\n');
+
+export function upsertGitignoreSecretsBlock(existingContent = '') {
+  const normalized = normalizeLf(String(existingContent ?? ''));
+  if (!normalized.trim()) {
+    return `${SECRETS_GITIGNORE_BLOCK}\n`;
+  }
+
+  const startIdx = normalized.indexOf(SECRETS_GITIGNORE_START);
+  const endIdx = normalized.indexOf(SECRETS_GITIGNORE_END);
+  if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
+    const before = normalized.slice(0, startIdx).trimEnd();
+    const after = normalized.slice(endIdx + SECRETS_GITIGNORE_END.length).trimStart();
+    const parts = [];
+    if (before) parts.push(before);
+    parts.push(SECRETS_GITIGNORE_BLOCK);
+    if (after) parts.push(after);
+    return `${parts.join('\n\n')}\n`;
+  }
+
+  return `${normalized.trimEnd()}\n\n${SECRETS_GITIGNORE_BLOCK}\n`;
+}
+
 export function upsertMarkedBlock(existingContent, blockBody, version) {
   const startMarker = `${BLOCK_START_PREFIX} v${version} -->`;
   const wrapped = `${startMarker}\n${blockBody.trimEnd()}\n${BLOCK_END_MARKER}`;

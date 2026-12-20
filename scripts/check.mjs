@@ -90,6 +90,23 @@ if (hookLfFailures === 0) {
   pass(`Finales de línea LF verificados en ${hookFilesChecked} archivo(s) de hooks.`);
 }
 
+// 2b. Paridad entre .githooks/ y templates/githooks/
+const hookParityNames = ['pre-commit', 'pre-push'];
+let hookParityFailures = 0;
+for (const name of hookParityNames) {
+  const activePath = path.join(ROOT, '.githooks', name);
+  const templatePath = path.join(ROOT, 'templates', 'githooks', name);
+  const activeRaw = normalizeLf(fs.readFileSync(activePath, 'utf8'));
+  const templateRaw = normalizeLf(fs.readFileSync(templatePath, 'utf8'));
+  if (activeRaw !== templateRaw) {
+    hookParityFailures += 1;
+    fail(`.githooks/${name} difiere de templates/githooks/${name}`);
+  }
+}
+if (hookParityFailures === 0) {
+  pass(`Paridad de hooks verificada (${hookParityNames.join(', ')}).`);
+}
+
 // 3. Paridad de contratos (CONTRACT.md, references/contract.md, .agents/rules/contract.md)
 const rootContractPath = path.join(ROOT, 'CONTRACT.md');
 const skillContractPath = path.join(ROOT, 'skills', 'skill-workflow', 'references', 'contract.md');
