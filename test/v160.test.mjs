@@ -851,7 +851,7 @@ test('10. doctor, status, update, and release --check integrate cleanly with wik
   assert.equal(relWarnData.checks.find((c) => c.name === 'wiki-lint').status, 'WARN');
 
   // Secret in wiki -> FAIL blocking in release --check and doctor
-  const dummyTok = ['gh', 'p_', 'A'.repeat(24)].join('');
+  const dummyTok = ['gh', 'p_', 'A'.repeat(36)].join('');
   fs.writeFileSync(
     path.join(wikiDir, 'orphan-note.md'),
     `# Huérfana\ntoken: ${dummyTok}\n`,

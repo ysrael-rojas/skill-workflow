@@ -1,8 +1,8 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createGuideTheme, shouldUseColor } from '../colors.mjs';
 import { WIKI_TEMPLATE_FILES } from '../constants.mjs';
+import { detectProjectProfile } from '../detect.mjs';
 import {
   checkGitHubBranchProtection,
   inspectBranchDivergence,
@@ -13,6 +13,12 @@ import {
   parseGitHubRepoSlug
 } from '../git.mjs';
 import { normalizeLf } from '../templates.mjs';
+import {
+  createGuideTheme,
+  detectDefaultShell,
+  formatShellCommands,
+  shouldUseColor
+} from '../ui.mjs';
 import { checkForUpdates, readJsonIfExists } from '../update-check.mjs';
 import { lintProjectWiki, resolveProjectWiki } from '../wiki.mjs';
 
@@ -115,35 +121,48 @@ function checkSkillWorkflowRepoParity(cwd, pkg) {
 }
 
 function runProjectTests(cwd) {
-  const pkg = readJsonIfExists(path.join(cwd, 'package.json'));
-  if (!pkg?.scripts?.test) {
+  const profile = detectProjectProfile(cwd);
+  const testCmd = String(profile?.testCmd || '').trim();
+
+  const isPlaceholder =
+    !testCmd ||
+    testCmd.toUpperCase() === 'N/A' ||
+    /^<comando\b/i.test(testCmd) ||
+    /\(o\s+configurar\b/i.test(testCmd);
+
+  if (isPlaceholder) {
     return {
       status: 'WARN',
-      detail: 'No se encontró script "test" en package.json para ejecutar.',
+      detail: `No se detectó un comando de tests automático para este proyecto (${testCmd || 'N/A'}).`,
       recommendation: null
     };
   }
 
-  const command = process.platform === 'win32' ? 'cmd.exe' : 'npm';
-  const args = process.platform === 'win32' ? ['/d', '/s', '/c', 'npm test'] : ['test'];
-  const res = spawnSync(command, args, {
-    cwd,
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe']
-  });
+  const isWin = process.platform === 'win32';
+  const res = isWin
+    ? spawnSync('cmd.exe', ['/d', '/s', '/c', testCmd], {
+        cwd,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe']
+      })
+    : spawnSync('sh', ['-c', testCmd], {
+        cwd,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe']
+      });
 
   if (res.status === 0) {
     return {
       status: 'OK',
-      detail: 'Suite de tests (npm test) pasó en verde.',
+      detail: `Suite de tests (${testCmd}) pasó en verde.`,
       recommendation: null
     };
   }
 
   return {
     status: 'FAIL',
-    detail: `npm test falló (exit code ${res.status ?? 'desconocido'}). Ejecuta "npm test" para ver el detalle.`,
-    recommendation: 'npm test'
+    detail: `${testCmd} falló (exit code ${res.status ?? 'desconocido'}). Ejecuta "${testCmd}" para ver el detalle.`,
+    recommendation: testCmd
   };
 }
 
@@ -151,6 +170,7 @@ export async function runReleaseCheck(flags = {}, cwd = process.cwd()) {
   const jsonOutput = Boolean(flags.json);
   const online = Boolean(flags.online);
   const shouldRunTests = Boolean(flags['run-tests']);
+  const shell = detectDefaultShell();
   const checks = [];
   const recommendations = [];
 
@@ -177,7 +197,7 @@ export async function runReleaseCheck(flags = {}, cwd = process.cwd()) {
       'FAIL',
       'git-repo',
       'El repositorio Git aún no tiene commits.',
-      'git add . && git commit -m "chore: initial commit"'
+      formatShellCommands(['git add .', 'git commit -m "chore: initial commit"'], shell)
     );
   } else {
     add('OK', 'git-repo', 'Repositorio Git válido con commits.');
@@ -193,7 +213,7 @@ export async function runReleaseCheck(flags = {}, cwd = process.cwd()) {
       add(
         'FAIL',
         'release-branch',
-        `Rama activa "${branch || 'DETACHED'}" no es válida para liberar a main (usa "dev" o "hotfix/*").`,
+        `Rama activa "${branch || 'DETACHED HEAD'}" no es válida para liberar a main (usa "dev" o "hotfix/*").`,
         'git switch dev'
       );
     }
@@ -207,7 +227,7 @@ export async function runReleaseCheck(flags = {}, cwd = process.cwd()) {
             'WARN',
             'branch-sync',
             `"${div.rightRef}" está ${div.rightAhead} commit(s) por delante de "dev"; conviene sincronizar antes o después del release.`,
-            `git switch dev && git merge ${div.rightRef}`
+            formatShellCommands(['git switch dev', `git merge ${div.rightRef}`], shell)
           );
         } else {
           add(
@@ -291,7 +311,7 @@ export async function runReleaseCheck(flags = {}, cwd = process.cwd()) {
         'FAIL',
         'sensitive-files',
         `Se detectaron archivos sensibles trackeados en Git: ${trackedSensitive.join(', ')}.`,
-        `git rm --cached ${trackedSensitive[0]}`
+        `git rm --cached "${trackedSensitive[0]}"`
       );
     } else {
       add('OK', 'sensitive-files', 'Sin archivos sensibles (.env, *.key, *.pem) trackeados.');
@@ -444,6 +464,5 @@ export async function runReleaseCheck(flags = {}, cwd = process.cwd()) {
 }
 
 export async function runRelease(flags = {}, cwd = process.cwd()) {
-  // In v1.3.0 both `swf release` and `swf release --check` run the non-destructive checklist.
   return runReleaseCheck(flags, cwd);
 }

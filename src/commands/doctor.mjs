@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { createGuideTheme, shouldUseColor } from '../colors.mjs';
 import { getGlobalPaths } from '../constants.mjs';
 import {
   checkGitHubBranchProtection,
@@ -9,6 +8,12 @@ import {
   isPathIgnoredByGit,
   parseGitHubRepoSlug
 } from '../git.mjs';
+import {
+  createGuideTheme,
+  detectDefaultShell,
+  formatShellCommands,
+  shouldUseColor
+} from '../ui.mjs';
 import { checkForUpdates, readJsonIfExists } from '../update-check.mjs';
 import {
   lintProjectWiki,
@@ -36,6 +41,7 @@ export async function runDoctor(flags = {}, cwd = process.cwd()) {
 
   const jsonOutput = Boolean(flags.json);
   const online = Boolean(flags.online);
+  const shell = detectDefaultShell();
   const paths = getGlobalPaths(flags.home);
   const checks = [];
   const recommendations = [];
@@ -70,7 +76,7 @@ export async function runDoctor(flags = {}, cwd = process.cwd()) {
         'WARN',
         'git-commits',
         'El repo aún no tiene commits; crea el primer commit y luego la rama "dev".',
-        'git add . && git commit -m "chore: initial commit"'
+        formatShellCommands(['git add .', 'git commit -m "chore: initial commit"'], shell)
       );
     } else if (!git.hasDev) {
       add(
@@ -96,6 +102,13 @@ export async function runDoctor(flags = {}, cwd = process.cwd()) {
       }
     } else if (git.currentBranch) {
       add('OK', 'active-branch', `Rama activa: "${git.currentBranch}".`);
+    } else if (git.hasCommits) {
+      add(
+        'WARN',
+        'active-branch',
+        'El repositorio está en estado DETACHED HEAD (sin rama activa). Cambia a "dev" antes de editar.',
+        'git switch dev'
+      );
     }
 
     if (git.hasCommits && git.hasDev && git.hasMain) {
@@ -106,7 +119,7 @@ export async function runDoctor(flags = {}, cwd = process.cwd()) {
             'WARN',
             'branch-sync',
             `"${div.rightRef}" está ${div.rightAhead} commit(s) por delante de "dev" (probable merge en GitHub pendiente de sincronizar).`,
-            `git switch dev && git merge ${div.rightRef}`
+            formatShellCommands(['git switch dev', `git merge ${div.rightRef}`], shell)
           );
         } else {
           add(
@@ -296,7 +309,8 @@ export async function runDoctor(flags = {}, cwd = process.cwd()) {
     add(
       'WARN',
       'wiki-registry-orphans',
-      `Hay ${orphanedEntries.length} entrada(s) huérfana(s) en registry.json cuyos directorios ya no existen.`
+      `Hay ${orphanedEntries.length} entrada(s) huérfana(s) en registry.json cuyos directorios ya no existen.`,
+      'swf wiki prune'
     );
   }
 

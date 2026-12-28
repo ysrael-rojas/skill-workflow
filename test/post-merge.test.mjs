@@ -134,9 +134,9 @@ test('branch-sync check reports OK when aligned and WARN when main is ahead of d
 
   const warnDoctor = JSON.parse(runCli(['doctor', '--home', homeDir, '--json'], dir).stdout);
   assert.equal(warnDoctor.checks.find((c) => c.name === 'branch-sync').status, 'WARN');
-  assert.ok(warnDoctor.recommendations.includes('git switch dev && git merge main'));
+  assert.ok(warnDoctor.recommendations.some((r) => /git switch dev(?:;| &&) git merge main/.test(r)));
 
   const warnRelease = JSON.parse(runCli(['release', '--check', '--home', homeDir, '--json'], dir).stdout);
   assert.equal(warnRelease.checks.find((c) => c.name === 'branch-sync').status, 'WARN');
-  assert.ok(warnRelease.recommendations.includes('git switch dev && git merge main'));
+  assert.ok(warnRelease.recommendations.some((r) => /git switch dev(?:;| &&) git merge main/.test(r)));
 });

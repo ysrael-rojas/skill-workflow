@@ -1,10 +1,25 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { getGlobalPaths } from '../constants.mjs';
+import { writeJsonAtomic } from '../json-store.mjs';
 import { removeMarkedBlock } from '../templates.mjs';
+import {
+  createGuideTheme,
+  renderHeader,
+  renderNextStep,
+  renderStatusLine,
+  shouldUseColor
+} from '../ui.mjs';
+
+const CLAUDE_HOOK_MARKER = '.skill-workflow/session-start-hook.mjs';
 
 function isPlainObject(value) {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function isSkillWorkflowClaudeHook(command) {
+  if (typeof command !== 'string') return false;
+  return command.replace(/\\/g, '/').includes(CLAUDE_HOOK_MARKER);
 }
 
 function cleanClaudeSettingsHook(settingsPath, { dryRun, removed, skipped, warnings }) {
@@ -32,7 +47,7 @@ function cleanClaudeSettingsHook(settingsPath, { dryRun, removed, skipped, warni
   }
 
   if (!isPlainObject(settings.hooks) || !Array.isArray(settings.hooks.SessionStart)) {
-    skipped.push(`${settingsPath} (sin entrada session-start-hook.mjs)`);
+    skipped.push(`${settingsPath} (sin entrada ${CLAUDE_HOOK_MARKER})`);
     return;
   }
 
@@ -45,10 +60,7 @@ function cleanClaudeSettingsHook(settingsPath, { dryRun, removed, skipped, warni
     }
     if (Array.isArray(entry.hooks)) {
       const keptHooks = entry.hooks.filter((h) => {
-        const match =
-          isPlainObject(h) &&
-          typeof h.command === 'string' &&
-          h.command.includes('session-start-hook.mjs');
+        const match = isPlainObject(h) && isSkillWorkflowClaudeHook(h.command);
         if (match) changed = true;
         return !match;
       });
@@ -57,7 +69,7 @@ function cleanClaudeSettingsHook(settingsPath, { dryRun, removed, skipped, warni
       }
       continue;
     }
-    if (typeof entry.command === 'string' && entry.command.includes('session-start-hook.mjs')) {
+    if (isSkillWorkflowClaudeHook(entry.command)) {
       changed = true;
       continue;
     }
@@ -65,7 +77,7 @@ function cleanClaudeSettingsHook(settingsPath, { dryRun, removed, skipped, warni
   }
 
   if (!changed) {
-    skipped.push(`${settingsPath} (sin entrada session-start-hook.mjs)`);
+    skipped.push(`${settingsPath} (sin entrada ${CLAUDE_HOOK_MARKER})`);
     return;
   }
 
@@ -79,7 +91,7 @@ function cleanClaudeSettingsHook(settingsPath, { dryRun, removed, skipped, warni
   }
 
   if (!dryRun) {
-    fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n', 'utf8');
+    writeJsonAtomic(settingsPath, settings);
   }
   removed.push(`${settingsPath} (entrada SessionStart de skill-workflow eliminada)`);
 }
@@ -160,11 +172,7 @@ export async function runUninstallGlobal(flags = {}) {
       if (Object.prototype.hasOwnProperty.call(hooksConfig, 'skill-workflow-update-check')) {
         delete hooksConfig['skill-workflow-update-check'];
         if (!dryRun) {
-          fs.writeFileSync(
-            paths.geminiHooksJson,
-            JSON.stringify(hooksConfig, null, 2) + '\n',
-            'utf8'
-          );
+          writeJsonAtomic(paths.geminiHooksJson, hooksConfig);
         }
         removed.push(`${paths.geminiHooksJson} (entrada skill-workflow-update-check eliminada)`);
       } else {
@@ -256,23 +264,37 @@ export async function runUninstallGlobal(flags = {}) {
     return 0;
   }
 
+  const theme = createGuideTheme(shouldUseColor(flags));
   console.log(
-    dryRun
-      ? '[dry-run] Desinstalación global simulada de skill-workflow:'
-      : 'Desinstalación global de skill-workflow completada:'
+    renderHeader(
+      theme,
+      dryRun
+        ? '[dry-run] Desinstalación global simulada de skill-workflow:'
+        : 'Desinstalación global de skill-workflow completada:'
+    )
   );
   for (const item of removed) {
-    console.log(`  [OK] Eliminado: ${item}`);
+    console.log(`  ${renderStatusLine(theme, 'OK', `Eliminado: ${item}`)}`);
   }
   for (const item of preserved) {
-    console.log(`  [SAFE] Preservado: ${item}`);
+    console.log(`  ${renderStatusLine(theme, 'SAFE', `Preservado: ${item}`)}`);
   }
   for (const item of skipped) {
-    console.log(`  [SKIP] ${item}`);
+    console.log(`  ${renderStatusLine(theme, 'SKIP', item)}`);
   }
   for (const warn of warnings) {
-    console.log(`  [WARN] ${warn}`);
+    console.log(`  ${renderStatusLine(theme, 'WARN', warn)}`);
   }
+  console.log('');
+  console.log(
+    renderNextStep(
+      theme,
+      dryRun
+        ? 'Revisa la simulación y ejecuta sin --dry-run para aplicar.'
+        : 'Si deseas reinstalar más adelante, ejecuta install-global.',
+      [dryRun ? 'swf uninstall-global' : 'swf install-global']
+    )
+  );
 
   return 0;
 }

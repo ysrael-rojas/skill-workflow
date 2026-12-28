@@ -1,3 +1,10 @@
+import {
+  createGuideTheme,
+  renderHeader,
+  renderNextStep,
+  renderStatusLine,
+  shouldUseColor
+} from '../ui.mjs';
 import { checkForUpdates, isPlaceholderRepo } from '../update-check.mjs';
 
 export async function runCheckUpdate(flags = {}, cwd = process.cwd()) {
@@ -16,7 +23,8 @@ export async function runCheckUpdate(flags = {}, cwd = process.cwd()) {
     return 0;
   }
 
-  console.log('Estado de versiones skill-workflow:');
+  const theme = createGuideTheme(shouldUseColor(flags));
+  console.log(renderHeader(theme, 'Estado de versiones skill-workflow:'));
   console.log(`  - Paquete CLI actual: v${info.currentPackageVersion}`);
   console.log(`  - Instalación global: ${info.globalVersion ? `v${info.globalVersion}` : 'no instalada'}`);
   console.log(`  - Proyecto actual:    ${info.projectVersion ? `v${info.projectVersion}` : 'sin .agents/skill-workflow.json'}`);
@@ -29,18 +37,22 @@ export async function runCheckUpdate(flags = {}, cwd = process.cwd()) {
     console.log(`  - GitHub (${info.repo}): no disponible sin conexión o repo privado/inexistente.`);
   }
 
+  console.log('');
   if (info.hasAnyUpdate) {
-    console.log('');
-    console.log(`[UPDATE] ${info.message}`);
+    console.log(renderStatusLine(theme, 'WARN', info.message));
+    const commands = [];
     if (info.hasGlobalUpdate) {
-      console.log(`  -> Para actualizar global: npx --yes github:${info.repo}#main install-global`);
+      commands.push('swf install-global');
+      commands.push(`npx --yes github:${info.repo}#main install-global`);
     }
     if (info.hasProjectUpdate) {
-      console.log(`  -> Para actualizar este repo: npx --yes github:${info.repo}#main update`);
+      commands.push('swf update');
+      commands.push(`npx --yes github:${info.repo}#main update`);
     }
-  } else {
     console.log('');
-    console.log('[OK] Estás al día.');
+    console.log(renderNextStep(theme, 'Actualiza cuando quieras con confirmación explícita:', commands));
+  } else {
+    console.log(renderStatusLine(theme, 'OK', 'Estás al día.'));
   }
 
   return 0;

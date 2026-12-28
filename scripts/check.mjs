@@ -249,6 +249,56 @@ if (!fs.existsSync(sessionHookPath)) {
   }
 }
 
+// 11. Cero menciones activas a "engram" en contratos, plantillas, skill llm-wiki y WIKI_AGENTS_BLOCK
+const engramCheckFiles = [
+  'CONTRACT.md',
+  '.agents/rules/contract.md',
+  'skills/skill-workflow/references/contract.md',
+  'templates/AGENTS.md.tmpl',
+  'skills/llm-wiki/SKILL.md',
+  'skills/llm-wiki/references/schema.md'
+];
+const engramHits = [];
+for (const relPath of engramCheckFiles) {
+  const absPath = path.join(ROOT, relPath);
+  if (!fs.existsSync(absPath)) {
+    engramHits.push(`${relPath} (archivo faltante)`);
+    continue;
+  }
+  const content = normalizeLf(fs.readFileSync(absPath, 'utf8'));
+  if (/engram/i.test(content)) {
+    engramHits.push(relPath);
+  }
+}
+try {
+  const { WIKI_AGENTS_BLOCK } = await import('../src/templates.mjs');
+  if (typeof WIKI_AGENTS_BLOCK !== 'string' || /engram/i.test(WIKI_AGENTS_BLOCK)) {
+    engramHits.push('src/templates.mjs (WIKI_AGENTS_BLOCK)');
+  }
+} catch (err) {
+  engramHits.push(`src/templates.mjs (error al importar: ${err?.message || err})`);
+}
+if (engramHits.length === 0) {
+  pass('Cero menciones activas a Engram en contratos, plantillas, skill llm-wiki y WIKI_AGENTS_BLOCK.');
+} else {
+  fail(`Menciones activas a Engram detectadas en: ${engramHits.join(', ')}`);
+}
+
+// 12. Paridad mínima anti-secretos y quotepath en templates/githooks/pre-commit
+const preCommitTemplatePath = path.join(ROOT, 'templates', 'githooks', 'pre-commit');
+if (!fs.existsSync(preCommitTemplatePath)) {
+  fail('Falta templates/githooks/pre-commit.');
+} else {
+  const preCommitContent = normalizeLf(fs.readFileSync(preCommitTemplatePath, 'utf8'));
+  const requiredTokens = ['-c core.quotepath=false', 'whsec_', 'npm_', '://'];
+  const missingTokens = requiredTokens.filter((token) => !preCommitContent.includes(token));
+  if (missingTokens.length === 0) {
+    pass('templates/githooks/pre-commit incluye core.quotepath=false y tokens clave de security-rules.');
+  } else {
+    fail(`templates/githooks/pre-commit omite tokens requeridos: ${missingTokens.join(', ')}`);
+  }
+}
+
 console.log('Verificación estática skill-workflow (npm run check):');
 for (const msg of ok) {
   console.log(`  [OK] ${msg}`);

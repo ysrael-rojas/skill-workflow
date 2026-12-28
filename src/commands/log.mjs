@@ -1,7 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { inspectGitStatus, inspectWorkingTree } from '../git.mjs';
+import { askText, isInteractive } from '../prompt.mjs';
 import { normalizeLf, readTemplate } from '../templates.mjs';
+import {
+  createGuideTheme,
+  renderHeader,
+  renderStatusLine,
+  shouldUseColor
+} from '../ui.mjs';
 
 function pad2(value) {
   return String(value).padStart(2, '0');
@@ -27,8 +34,9 @@ function escapeMarkdownCell(value) {
 export async function runLog(flags = {}, cwd = process.cwd()) {
   const dryRun = Boolean(flags['dry-run']);
   const jsonOutput = Boolean(flags.json);
-  const rawAsked = typeof flags.asked === 'string' ? flags.asked.trim() : '';
-  const rawDone = typeof flags.done === 'string' ? flags.done.trim() : '';
+  let rawAsked = typeof flags.asked === 'string' ? flags.asked.trim() : '';
+  let rawDone = typeof flags.done === 'string' ? flags.done.trim() : '';
+  let rawFiles = typeof flags.files === 'string' ? flags.files.trim() : '';
 
   const fail = (error) => {
     if (jsonOutput) {
@@ -39,17 +47,40 @@ export async function runLog(flags = {}, cwd = process.cwd()) {
     return 1;
   };
 
-  if (!rawAsked || !rawDone) {
-    return fail(
-      'Uso: swf log --asked "<qué se pidió>" --done "<qué se hizo y verificación>" [--files "a,b"] [--ref rama] [--dry-run]'
-    );
-  }
-
   const git = inspectGitStatus(cwd);
   const refInput = typeof flags.ref === 'string' ? flags.ref.trim() : '';
   if (!refInput && (git.currentBranch === 'main' || git.currentBranch === 'master')) {
     return fail(
       `Prohibido registrar micro-cambios directamente en "${git.currentBranch}". Cambia a "dev" antes de registrar micro-cambios (o pasa --ref si es retroactivo).`
+    );
+  }
+
+  let autodetectedFiles = [];
+  if (git.isRepo) {
+    const wt = inspectWorkingTree(cwd);
+    autodetectedFiles = [...new Set(wt.files.map((f) => f.path.replace(/\\/g, '/')))].filter(
+      (filePath) => filePath !== 'docs/registro-cambios.md'
+    );
+  }
+
+  if ((!rawAsked || !rawDone) && isInteractive({ flags })) {
+    if (!rawAsked) {
+      rawAsked = await askText('¿Qué se pidió implementar?', { required: true });
+    }
+    if (!rawDone) {
+      rawDone = await askText('¿Qué se hizo realmente y cómo se verificó?', { required: true });
+    }
+    if (!rawFiles) {
+      const confirmedFiles = await askText('Archivos modificados (separados por coma)', {
+        defaultValue: autodetectedFiles.join(',')
+      });
+      rawFiles = confirmedFiles.trim();
+    }
+  }
+
+  if (!rawAsked || !rawDone) {
+    return fail(
+      'Uso: swf log --asked "<qué se pidió>" --done "<qué se hizo y verificación>" [--files "a,b"] [--ref rama] [--dry-run]'
     );
   }
 
@@ -62,16 +93,13 @@ export async function runLog(flags = {}, cwd = process.cwd()) {
 
   let files = [];
   const warnings = [];
-  if (typeof flags.files === 'string' && flags.files.trim()) {
-    files = flags.files
+  if (rawFiles) {
+    files = rawFiles
       .split(',')
       .map((item) => item.trim().replace(/\\/g, '/'))
       .filter(Boolean);
-  } else if (git.isRepo) {
-    const wt = inspectWorkingTree(cwd);
-    files = [...new Set(wt.files.map((f) => f.path.replace(/\\/g, '/')))].filter(
-      (filePath) => filePath !== 'docs/registro-cambios.md'
-    );
+  } else {
+    files = autodetectedFiles;
   }
 
   if (files.length === 0) {
@@ -91,7 +119,7 @@ export async function runLog(flags = {}, cwd = process.cwd()) {
 
   if (!dryRun) {
     let baseContent = existed
-      ? fs.readFileSync(logPath, 'utf8')
+      ? normalizeLf(fs.readFileSync(logPath, 'utf8'))
       : normalizeLf(readTemplate(path.join('docs', 'registro-cambios.md')));
     if (!baseContent.endsWith('\n')) {
       baseContent += '\n';
@@ -113,14 +141,18 @@ export async function runLog(flags = {}, cwd = process.cwd()) {
   if (jsonOutput) {
     console.log(JSON.stringify(payload, null, 2));
   } else {
+    const theme = createGuideTheme(shouldUseColor(flags));
     console.log(
-      dryRun
-        ? '[dry-run] Fila de micro-cambio preparada (no se escribió el archivo):'
-        : `Micro-cambio registrado en docs/registro-cambios.md${existed ? '' : ' (archivo creado)'}:`
+      renderHeader(
+        theme,
+        dryRun
+          ? '[dry-run] Fila de micro-cambio preparada (no se escribió el archivo):'
+          : `Micro-cambio registrado en docs/registro-cambios.md${existed ? '' : ' (archivo creado)'}:`
+      )
     );
     console.log(`  ${row}`);
     for (const warn of warnings) {
-      console.log(`  [WARN] ${warn}`);
+      console.log(`  ${renderStatusLine(theme, 'WARN', warn)}`);
     }
   }
 

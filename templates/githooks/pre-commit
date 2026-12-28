@@ -32,7 +32,7 @@ fi
 
 # Bloqueo anti-secretos en staging (en cualquier rama, salvo escape explicito)
 if [ "${SKILL_WORKFLOW_ALLOW_SECRETS:-0}" != "1" ]; then
-  staged_files=$(git diff --cached --name-only --diff-filter=ACM 2>/dev/null)
+  staged_files=$(git -c core.quotepath=false diff --cached --name-only --diff-filter=ACM 2>/dev/null)
   if [ -n "$staged_files" ]; then
     while IFS= read -r file; do
       [ -z "$file" ] && continue

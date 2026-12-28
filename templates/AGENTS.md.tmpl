@@ -6,7 +6,7 @@ Este repositorio sigue el **Contrato Universal de Desarrollo de Software (`skill
 - **Versión del contrato inicializada:** `{{CONTRACT_VERSION}}`
 - **Rama de producción:** `main` (prohibido desarrollar o commitear directo aquí).
 - **Rama de desarrollo:** `dev` (todo cambio parte y vive aquí; emergencias vía `hotfix/*`).
-- **Registro de micro-cambios:** `docs/registro-cambios.md` (y Engram si aplica).
+- **Registro de micro-cambios:** `docs/registro-cambios.md` (solo micro-cambios; arquitectura, ADRs y gotchas viven en la LLM Wiki).
 - **Entorno y BD `dev`:** {{DEV_DB}}
 - **Entorno y BD `prod`:** {{PROD_DB}}
 - **Salvaguarda de seed:** {{SEED_GUARD}}
@@ -24,6 +24,7 @@ Este repositorio sigue el **Contrato Universal de Desarrollo de Software (`skill
 - `swf log --asked "..." --done "..."` — Registra un micro-cambio en `docs/registro-cambios.md`.
 - `swf doctor` — Audita estado de Git, hooks, Capa A/B y versiones con sugerencias.
 - `swf release --check` — Checklist pre-release antes de abrir PR hacia `main`.
+- `swf wiki status` / `swf wiki lint` — Estado, auditoría y revisión de la LLM Wiki del proyecto.
 - `swf update` — Actualiza Capa A local y hooks gestionados sin tocar este archivo.
 
 ## Reglas operativas resumidas

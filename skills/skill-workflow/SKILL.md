@@ -4,7 +4,7 @@ description: "Trigger: skill-workflow, inicializar contrato, dev vs main, triage
 license: MIT
 metadata:
   author: "ysrael-rojas"
-  version: "1.6.0"
+  version: "1.7.0"
 ---
 
 ## Activation Contract
@@ -37,7 +37,7 @@ Do not activate when the user explicitly overrides the branch policy for an exte
 | Micro-change (1–2 files, no DB/contract/deps/CI/auth impact) | Edit on `dev`, run minimal check, log in `docs/registro-cambios.md` without commit SHA |
 | Significant change (logic, DB, API, deps, CI/CD, env, >2 files, or doubt) | Read-only research -> questions -> written plan -> explicit approval -> implement on `dev` -> full verify |
 | Project has `gitGuide: true` in `.agents/skill-workflow.json` | Include recommended commit message, branch commands, and PR title/body (`gh` + GitHub Web) or suggest `swf guide` without auto-committing/pushing |
-| Project enables optional LLM Wiki (`docs/wiki/` or external) | Use `swf wiki` (`status`, `context`, `lint`, `review`) and delegate compilation rules to the `llm-wiki` skill |
+| Project enables optional LLM Wiki (`docs/wiki/` or external) | Use `swf wiki` (`init`, `status`, `context`, `lint`, `on`, `off`, `review`, `add`, `resolve`, `search`, `migrate`, `path`, `prune`) and delegate compilation rules to the `llm-wiki` skill |
 | Release `dev -> main` or emergency `hotfix/*` | Follow `references/release-checklist.md` |
 
 ## Execution Steps

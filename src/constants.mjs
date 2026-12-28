@@ -63,7 +63,7 @@ export function resolveRepoSlug(repoOverride) {
   }
   const repoUrl = pkg?.repository?.url;
   if (typeof repoUrl === 'string') {
-    const match = repoUrl.match(/github\.com[:/]([^/]+\/[^/.]+)(?:\.git)?$/i);
+    const match = repoUrl.match(/github\.com(?::\d+)?[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/i);
     if (match) {
       return match[1];
     }

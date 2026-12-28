@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { createGuideTheme, shouldUseColor } from '../colors.mjs';
 import { PACKAGE_VERSION, WIKI_REPO_DIR } from '../constants.mjs';
 import {
   inspectBranchDivergence,
@@ -8,14 +7,27 @@ import {
   inspectWorkingTree,
   isPathIgnoredByGit
 } from '../git.mjs';
+import {
+  createGuideTheme,
+  detectDefaultShell,
+  formatShellCommands,
+  shouldUseColor
+} from '../ui.mjs';
 import { readJsonIfExists } from '../update-check.mjs';
 import { resolveProjectWiki } from '../wiki.mjs';
 
-function resolveNextStep({ git, workingTree, divergence }) {
+function resolveNextStep({ git, workingTree, divergence, wikiSummary }) {
+  const shell = detectDefaultShell();
   if (!git.isRepo) {
     return {
       reason: 'La carpeta aún no es un repositorio Git.',
       command: 'swf init --init-git'
+    };
+  }
+  if (!git.hasCommits) {
+    return {
+      reason: 'El repositorio aún no tiene commits; crea el primer commit antes de crear "dev".',
+      command: formatShellCommands(['git add .', 'git commit -m "chore: initial commit"'], shell)
     };
   }
   if (git.currentBranch === 'main' || git.currentBranch === 'master') {
@@ -39,13 +51,25 @@ function resolveNextStep({ git, workingTree, divergence }) {
   if (divergence.comparable && divergence.rightAhead > 0) {
     return {
       reason: `"${divergence.rightRef}" está ${divergence.rightAhead} commit(s) por delante de "dev".`,
-      command: `git switch dev && git merge ${divergence.rightRef}`
+      command: formatShellCommands(['git switch dev', `git merge ${divergence.rightRef}`], shell)
     };
   }
   if (divergence.comparable && divergence.leftAhead > 0) {
     return {
       reason: `"dev" tiene ${divergence.leftAhead} commit(s) listos para validar antes de liberar.`,
       command: 'swf release --check'
+    };
+  }
+  if (wikiSummary.enabled && wikiSummary.mode === 'repo' && !wikiSummary.trusted) {
+    return {
+      reason: 'La wiki repo aún no está aprobada localmente en este equipo.',
+      command: 'swf wiki on'
+    };
+  }
+  if (wikiSummary.enabled && wikiSummary.unseeded) {
+    return {
+      reason: 'La LLM Wiki está sin poblar (Bootstrap pendiente con tu agente).',
+      command: 'swf wiki status'
     };
   }
   return {
@@ -73,18 +97,20 @@ export async function runStatus(flags = {}, cwd = process.cwd()) {
     path: resolvedWiki.mode === 'repo'
       ? resolvedWiki.relPath || WIKI_REPO_DIR
       : resolvedWiki.wikiDir,
+    trusted: Boolean(resolvedWiki.trusted),
     unseeded: Boolean(resolvedWiki.unseeded)
   };
   const hooksActive =
     git.isRepo &&
     git.hooksPath === '.githooks' &&
     fs.existsSync(path.join(cwd, '.githooks', 'pre-commit'));
-  const nextStep = resolveNextStep({ git, workingTree, divergence });
+  const nextStep = resolveNextStep({ git, workingTree, divergence, wikiSummary });
 
   const payload = {
     version: PACKAGE_VERSION,
     projectVersion: manifest?.version || null,
     isRepo: git.isRepo,
+    hasCommits: git.hasCommits,
     branch: git.currentBranch,
     hooksActive,
     gitignoreProtected,
@@ -108,9 +134,11 @@ export async function runStatus(flags = {}, cwd = process.cwd()) {
   const theme = createGuideTheme(shouldUseColor(flags));
   const branchText = !git.isRepo
     ? theme.danger('sin Git')
-    : git.currentBranch === 'main' || git.currentBranch === 'master'
-      ? theme.danger(`${git.currentBranch} (protegida)`)
-      : theme.ok(git.currentBranch || 'DETACHED');
+    : !git.hasCommits
+      ? theme.cmdAlt(`${git.currentBranch || 'main'} (sin commits)`)
+      : git.currentBranch === 'main' || git.currentBranch === 'master'
+        ? theme.danger(`${git.currentBranch} (protegida)`)
+        : theme.ok(git.currentBranch || 'DETACHED HEAD');
 
   let syncText = theme.dim('N/A');
   if (divergence.comparable) {
@@ -155,9 +183,11 @@ export async function runStatus(flags = {}, cwd = process.cwd()) {
 
   if (wikiSummary.enabled || wikiSummary.mode) {
     const wikiState = wikiSummary.enabled
-      ? wikiSummary.unseeded
-        ? theme.cmdAlt('activa (unseeded)')
-        : theme.ok('activa')
+      ? wikiSummary.mode === 'repo' && !wikiSummary.trusted
+        ? theme.cmdAlt('activa (sin aprobar)')
+        : wikiSummary.unseeded
+          ? theme.cmdAlt('activa (sin poblar)')
+          : theme.ok('activa')
       : theme.dim('desactivada');
     const wikiDetail = wikiSummary.mode
       ? ` (${wikiSummary.mode}: ${wikiSummary.path || 'N/A'})`

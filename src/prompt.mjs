@@ -62,6 +62,7 @@ export async function askConfirm(
         stdout.write('Respuesta no válida. Escribe s (sí) o n (no).\n');
       }
     }
+    stdout.write(`Se agotaron los intentos; se tomó la opción por defecto: ${defaultYes ? 'sí' : 'no'}.\n`);
     return defaultYes;
   } finally {
     rl.close();
@@ -100,7 +101,7 @@ export async function askChoice(
 
   const lines = [question];
   normalized.forEach((choice, idx) => {
-    const marker = choice.value === effectiveDefault ? ' (default)' : '';
+    const marker = choice.value === effectiveDefault ? ' (por defecto)' : '';
     lines.push(`  ${idx + 1}) ${choice.label}${marker}`);
   });
   const hint = defaultIdx !== -1 ? ` [${defaultIdx + 1}]` : '';
@@ -143,7 +144,53 @@ export async function askChoice(
         stdout.write(`Opción no válida. Elige un número entre 1 y ${normalized.length}.\n`);
       }
     }
+    const defaultChoice = normalized.find((c) => c.value === effectiveDefault);
+    const defaultLabel = defaultChoice ? defaultChoice.label : effectiveDefault;
+    stdout.write(`Se agotaron los intentos; se tomó la opción por defecto: ${defaultLabel}.\n`);
     return effectiveDefault;
+  } finally {
+    rl.close();
+  }
+}
+
+export async function askText(
+  question,
+  { defaultValue = '', required = false, stdin = process.stdin, stdout = process.stdout } = {}
+) {
+  const fallback = String(defaultValue ?? '');
+  if (!stdin || stdin.destroyed || stdin.readableEnded) {
+    return fallback;
+  }
+
+  const hint = fallback !== '' ? ` [${fallback}]` : '';
+  const promptText = `${question}${hint}: `;
+
+  const rl = readline.createInterface({
+    input: stdin,
+    output: stdout,
+    terminal: Boolean(stdin?.isTTY)
+  });
+
+  try {
+    for (let attempt = 0; attempt < MAX_PROMPT_ATTEMPTS; attempt += 1) {
+      const { closed, answer } = await readLineWithEof(rl, promptText, fallback);
+      if (closed) return fallback;
+
+      const trimmed = answer.trim();
+      if (trimmed !== '') return trimmed;
+      if (fallback !== '') return fallback;
+      if (!required) return '';
+
+      if (attempt < MAX_PROMPT_ATTEMPTS - 1) {
+        stdout.write('Este campo es obligatorio. Escribe un valor.\n');
+      }
+    }
+    if (fallback !== '') {
+      stdout.write(`Se agotaron los intentos; se tomó el valor por defecto: ${fallback}.\n`);
+    } else {
+      stdout.write('Se agotaron los intentos; se dejó el campo vacío.\n');
+    }
+    return fallback;
   } finally {
     rl.close();
   }
