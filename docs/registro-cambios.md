@@ -8,3 +8,4 @@ Log auditable de micro-cambios ejecutados en `dev` bajo el **Contrato Universal 
 | --- | --- | --- | --- | --- |
 | YYYY-MM-DD HH:mm | `dev` | `<solicitud original>` | `<cambio aplicado y verificación>` | `<ruta/archivo>` |
 | 2026-12-19 12:39 | `dev` | Guardar plan de mejoras propuestas para retomar en Antigravity Desktop | Creación de `docs/plan-mejoras-v1.3.0.md` y guardado en memoria Engram sin modificar código | `docs/plan-mejoras-v1.3.0.md` |
+| 2026-12-28 17:03 | `dev` | Actualizar AGENTS.md para trabajar con LLM Wiki en lugar de Engram | Actualizado AGENTS.md quitando Engram y documentando LLM Wiki y swf wiki; verificado con npm run check | `AGENTS.md` |

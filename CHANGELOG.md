@@ -4,6 +4,37 @@ Todos los cambios notables de `skill-workflow` se documentan en este archivo.
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
+## [1.7.0] - 2026-12-28
+
+### Cambiado
+- **Bloque A — Eliminación total de Engram y dogfooding `docs/wiki/`:**
+  - Eliminadas todas las menciones activas a Engram en `CONTRACT.md`, `.agents/rules/contract.md`, `skills/skill-workflow/references/contract.md`, `templates/AGENTS.md.tmpl`, `AGENTS.md`, `src/templates.mjs` (`WIKI_AGENTS_BLOCK`), `skills/llm-wiki/SKILL.md` y `skills/llm-wiki/references/schema.md` (se conserva el historial en `docs/registro-cambios.md`).
+  - Documentado `~/.gemini/config/AGENTS.md` (fuera del bloque marcado `skill-workflow:start/end`) como ubicación de preferencias personales globales cross-proyecto.
+  - Inicializada la LLM Wiki propia del repositorio (`docs/wiki/` en modo `repo`, sin incluirla en `"files"` de `package.json`) con `index.md`, `architecture.md`, `decisions/001-llm-wiki-replaces-engram.md`, `gotchas.md` y `log.md`.
+
+### Corregido
+- **Bloque B — Bugs críticos de seguridad, confianza, rutas, JSON, CLI y ramas:**
+  - **Aislamiento estricto de `trusted` en modo `repo`** (`src/wiki/registry.mjs` y `src/hooks/session-start-hook.mjs`): coincidencia exacta de clave en `registry.json` sin heredar `trusted` desde un directorio padre.
+  - **Symlinks/junctions en rutas aún inexistentes:** `canonicalizeProjectPath` camina al ancestro existente más cercano antes de `fs.realpathSync`; ambos (`src/wiki/registry.mjs` y `SessionStart`) respetan `manifest.wiki.path` validando contención estricta.
+  - **Protección ante JSON corrupto:** nueva capa `src/json-store.mjs` (`readJsonState` + `writeJsonAtomic`) que distingue `missing` vs `corrupted` y evita sobrescribir `registry.json` o `.agents/skill-workflow.json` dañados.
+  - **Rutas no-ASCII / `core.quotepath`:** `templates/githooks/pre-commit`, `.githooks/pre-commit` y `src/git.mjs` usan `-c core.quotepath=false` y decodificación octal UTF-8.
+  - **Guardas de rama y hooks:** `assertSafeBranchForWrite` bloquea escritura en `main`/`master` en `update`, `guide on|off` y `wiki on|off|migrate`; acotado el match de `~/.claude/settings.json` a `.skill-workflow/session-start-hook.mjs`.
+  - **SemVer 2.0.0 y avisos `SessionStart`:** nuevo `src/semver.mjs` con soporte completo de prereleases (replicado en `session-start-hook.mjs`), avisos independientes de falta de `origin` y rama `main`, escape XML y supresión de `<wiki_index>` vacío.
+  - **Wiki, Git y CLI:** `swf wiki lint`/`review` respetan `enabled: false` y `sourceRoot` en subcarpetas `external`; `parseGotchas` ignora bloques fenced y comentarios HTML; `swf status`/`doctor`/`release` manejan `DETACHED HEAD` y repos con 0 commits; `git-guide.mjs` usa `git add --`, heredoc único `EOF_SWF` y URL compare conservando `/`; `bin/cli.mjs` soporta `--flag=false`, `-y`, valores que empiezan con `-`, rechaza `swf <cmd> --version` y posicionales sobrantes.
+- **Bloque C — Victorias rápidas de UX, ayuda, PowerShell y Bootstrap:**
+  - Overrides de descripción de flags por comando/subcomando en `src/cli-spec.mjs`, ayuda global agrupada por `COMMAND_GROUPS` con color y sugerencias `suggestClosest` en subcomandos de `wiki` y `guide`.
+  - Eliminada la doble confirmación en `swf wiki init`, añadido recordatorio **Bootstrap** post-init, traducción `unseeded` → `sin poblar` en `swf status` y limpieza de `manifest.wiki` + `WIKI_AGENTS_BLOCK` al cambiar de `repo` a `external`.
+  - Comandos sugeridos PowerShell-safe (`; ` en Windows) mediante `formatShellCommands`, ruta corregida en `swf commands` y alias `--no-hooks` en `install-global`.
+
+### Añadido
+- **Bloque D — UI unificada, nuevos subcomandos `swf wiki`, wizards y SSOT de seguridad:**
+  - Nuevo `src/ui.mjs` con helpers compartidos (`renderHeader`, `renderSection`, `renderBadge`, `renderStatusLine`, `renderNextStep`, `detectDefaultShell`, `formatShellCommands`) y soporte extendido de `--color`/`--no-color`/`--json` en `install-global`, `init`, `update`, `log` y `check-update`.
+  - **6 nuevos subcomandos en `swf wiki` (13 en total):** `add`, `resolve`, `search`, `migrate`, `path` y `prune`.
+  - **Wizards interactivos** en `swf init` (con `--yes`/`-y` para omitir prompts) y `swf log` (cuando faltan `--asked`/`--done` en TTY).
+  - **SSOT de seguridad** `src/security-rules.mjs` (14 reglas + `POSIX_SECRET_PATTERN` compartido con `ci-template.mjs` y `pre-commit`).
+  - **Modularización de `src/wiki.mjs`** en barrel limpio + 6 submódulos en `src/wiki/` (`registry.mjs`, `frontmatter.mjs`, `context.mjs`, `lint.mjs`, `review.mjs`, `mutate.mjs`).
+  - **Checks 11 y 12 en `scripts/check.mjs`:** cero menciones activas a Engram y verificación de `core.quotepath=false` + tokens clave en `templates/githooks/pre-commit`.
+
 ## [1.6.0] - 2026-12-28
 
 ### Añadido

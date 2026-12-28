@@ -1,3 +1,5 @@
+import { POSIX_SECRET_PATTERN } from './security-rules.mjs';
+
 function buildSetupSteps(profile) {
   const steps = [
     '      - name: Checkout repository',
@@ -117,6 +119,7 @@ function buildVerificationSteps(profile) {
 }
 
 function buildSecretScanStep() {
+  const safePattern = POSIX_SECRET_PATTERN.replace(/'/g, "'\\''");
   return [
     '',
     '      - name: Secret scan (tracked files & patterns)',
@@ -129,7 +132,7 @@ function buildSecretScanStep() {
     '            echo "$bad_files" >&2',
     '            exit 1',
     '          fi',
-    "          pattern='-----BEGIN (RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|sk_live_[0-9A-Za-z]{24,}'",
+    `          pattern='${safePattern}'`,
     '          if git grep -n -I -E -e "$pattern" -- . \':!.githooks/*\' \':!.github/workflows/ci.yml\'; then',
     '            echo "ERROR: Potential secret or API key detected in tracked files." >&2',
     '            exit 1',

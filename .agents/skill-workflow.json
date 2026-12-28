@@ -1,8 +1,13 @@
 {
-  "version": "1.6.0",
+  "version": "1.7.0",
   "repo": "ysrael-rojas/skill-workflow",
   "stack": "node",
   "hasPersistence": false,
   "updatedAt": "2026-12-15T16:51:56.550Z",
-  "gitGuide": true
+  "gitGuide": true,
+  "wiki": {
+    "enabled": true,
+    "mode": "repo",
+    "path": "docs/wiki"
+  }
 }

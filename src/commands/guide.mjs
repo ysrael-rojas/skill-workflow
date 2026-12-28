@@ -1,15 +1,28 @@
-import fs from 'node:fs';
 import path from 'node:path';
+import { suggestClosest } from '../cli-spec.mjs';
 import { createGuideTheme, shouldUseColor } from '../colors.mjs';
 import { PACKAGE_VERSION, resolveRepoSlug } from '../constants.mjs';
+import { assertSafeBranchForWrite } from '../git.mjs';
 import { buildGitGuideData } from '../git-guide.mjs';
+import { readJsonState, writeJsonAtomic } from '../json-store.mjs';
 import { readJsonIfExists } from '../update-check.mjs';
 
-const VALID_SUBCOMMANDS = new Set(['on', 'off', 'status', 'commit', 'push', 'pr']);
+const VALID_SUBCOMMANDS = ['on', 'off', 'status', 'commit', 'push', 'pr'];
+const VALID_SUBCOMMAND_SET = new Set(VALID_SUBCOMMANDS);
 
 function updateGuideManifest(cwd, enabled, flags = {}) {
   const manifestPath = path.join(cwd, '.agents', 'skill-workflow.json');
-  const existing = readJsonIfExists(manifestPath);
+  const state = readJsonState(manifestPath);
+  if (state.status === 'corrupted') {
+    return {
+      ok: false,
+      error: `El manifiesto ${manifestPath} contiene JSON inválido (${state.error?.message || state.error}). Repáralo antes de cambiar gitGuide.`
+    };
+  }
+  const existing =
+    state.status === 'ok' && state.data && typeof state.data === 'object' && !Array.isArray(state.data)
+      ? state.data
+      : null;
   const dryRun = Boolean(flags['dry-run']);
 
   const nextManifest = {
@@ -21,11 +34,11 @@ function updateGuideManifest(cwd, enabled, flags = {}) {
   };
 
   if (!dryRun) {
-    fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
-    fs.writeFileSync(manifestPath, JSON.stringify(nextManifest, null, 2) + '\n', 'utf8');
+    writeJsonAtomic(manifestPath, nextManifest);
   }
 
   return {
+    ok: true,
     manifestPath,
     created: !existing,
     dryRun,
@@ -173,9 +186,11 @@ function renderGuideText(data, sectionFilter, theme) {
 
 export async function runGuide(subcommand = null, flags = {}, cwd = process.cwd()) {
   const normalized = typeof subcommand === 'string' ? subcommand.trim().toLowerCase() : null;
-  if (normalized && !VALID_SUBCOMMANDS.has(normalized)) {
+  if (normalized && !VALID_SUBCOMMAND_SET.has(normalized)) {
+    const suggestion = suggestClosest(normalized, VALID_SUBCOMMANDS);
+    const hint = suggestion ? ` ¿Quisiste decir "${suggestion}"?` : '';
     console.error(
-      `Subcomando desconocido para guide: "${subcommand}". Usa: on, off, status, commit, push o pr.`
+      `Subcomando desconocido para guide: "${subcommand}".${hint} Usa: on, off, status, commit, push o pr.`
     );
     return 1;
   }
@@ -186,7 +201,26 @@ export async function runGuide(subcommand = null, flags = {}, cwd = process.cwd(
 
   if (normalized === 'on' || normalized === 'off') {
     const enabled = normalized === 'on';
+    const guard = assertSafeBranchForWrite(cwd, `${enabled ? 'activar' : 'desactivar'} gitGuide`);
+    if (!guard.ok) {
+      if (jsonOutput) {
+        console.log(JSON.stringify({ ok: false, error: guard.error, branch: guard.branch }, null, 2));
+      } else {
+        console.error(guard.error);
+      }
+      return 1;
+    }
+
     const res = updateGuideManifest(cwd, enabled, flags);
+    if (!res.ok) {
+      if (jsonOutput) {
+        console.log(JSON.stringify({ ok: false, error: res.error }, null, 2));
+      } else {
+        console.error(res.error);
+      }
+      return 1;
+    }
+
     if (jsonOutput) {
       console.log(
         JSON.stringify(

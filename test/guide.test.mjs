@@ -146,7 +146,7 @@ test('guide warns on sensitive files and main branch, and generates PR console +
 
   const prBash = runCli(['guide', 'pr', '--shell', 'bash', '--no-color'], dir);
   assert.equal(prBash.status, 0, prBash.stderr);
-  assert.match(prBash.stdout, /<<'EOF'/);
+  assert.match(prBash.stdout, /<<'EOF_SWF'/);
   assert.match(prBash.stdout, /gh pr create --base 'main' --head 'dev'/);
 
   // 3. Color flag emits ANSI codes and --no-color strips them cleanly

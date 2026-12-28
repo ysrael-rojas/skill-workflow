@@ -6,16 +6,31 @@ import {
   getGlobalPaths,
   resolveRepoSlug
 } from '../constants.mjs';
+import { writeJsonAtomic } from '../json-store.mjs';
+import { askConfirm, isInteractive } from '../prompt.mjs';
 import {
   copyDirRecursive,
   readContractContent,
   upsertMarkedBlock
 } from '../templates.mjs';
-import { askConfirm, isInteractive } from '../prompt.mjs';
+import {
+  createGuideTheme,
+  renderHeader,
+  renderNextStep,
+  renderStatusLine,
+  shouldUseColor
+} from '../ui.mjs';
 import { readJsonIfExists } from '../update-check.mjs';
+
+const CLAUDE_HOOK_MARKER = '.skill-workflow/session-start-hook.mjs';
 
 function isPlainObject(value) {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function isSkillWorkflowClaudeHook(command) {
+  if (typeof command !== 'string') return false;
+  return command.replace(/\\/g, '/').includes(CLAUDE_HOOK_MARKER);
 }
 
 function registerClaudeSessionStartHook(settingsPath, hookScriptPath, { dryRun, actions, warnings }) {
@@ -64,7 +79,7 @@ function registerClaudeSessionStartHook(settingsPath, hookScriptPath, { dryRun, 
     if (!isPlainObject(entry)) return entry;
     if (Array.isArray(entry.hooks)) {
       const nextInner = entry.hooks.map((h) => {
-        if (isPlainObject(h) && typeof h.command === 'string' && h.command.includes('session-start-hook.mjs')) {
+        if (isPlainObject(h) && isSkillWorkflowClaudeHook(h.command)) {
           found = true;
           if (h.command !== expectedCommand) {
             updated = true;
@@ -75,7 +90,7 @@ function registerClaudeSessionStartHook(settingsPath, hookScriptPath, { dryRun, 
       });
       return { ...entry, hooks: nextInner };
     }
-    if (typeof entry.command === 'string' && entry.command.includes('session-start-hook.mjs')) {
+    if (isSkillWorkflowClaudeHook(entry.command)) {
       found = true;
       if (entry.command !== expectedCommand) {
         updated = true;
@@ -102,7 +117,9 @@ function registerClaudeSessionStartHook(settingsPath, hookScriptPath, { dryRun, 
   if (updated) {
     hooksObj.SessionStart = nextEntries;
     settings.hooks = hooksObj;
-    writeTextSafe(settingsPath, JSON.stringify(settings, null, 2) + '\n', dryRun);
+    if (!dryRun) {
+      writeJsonAtomic(settingsPath, settings);
+    }
     actions.push(`Hook SessionStart de Claude Code registrado en: ${settingsPath}`);
   } else {
     actions.push(`Hook SessionStart de Claude Code ya registrado en: ${settingsPath}`);
@@ -117,13 +134,19 @@ function writeTextSafe(filePath, content, dryRun) {
 
 export async function runInstallGlobal(flags = {}) {
   const dryRun = Boolean(flags['dry-run']);
+  const jsonOutput = Boolean(flags.json);
   const withClaude = Boolean(flags['with-claude']);
-  const noHook = Boolean(flags['no-hook']);
+  const noHook = Boolean(flags['no-hook'] || flags['no-hooks']);
   const withWikiFlag = Boolean(flags['with-wiki']);
   const noWikiFlag = Boolean(flags['no-wiki']);
 
   if (withWikiFlag && noWikiFlag) {
-    console.error('No puedes usar --with-wiki y --no-wiki al mismo tiempo.');
+    const msg = 'No puedes usar --with-wiki y --no-wiki al mismo tiempo.';
+    if (jsonOutput) {
+      console.log(JSON.stringify({ ok: false, error: msg }, null, 2));
+    } else {
+      console.error(msg);
+    }
     return 1;
   }
 
@@ -236,7 +259,9 @@ export async function runInstallGlobal(flags = {}) {
     autoUpdate: false,
     wikiEnabled
   };
-  writeTextSafe(paths.metaJson, JSON.stringify(meta, null, 2) + '\n', dryRun);
+  if (!dryRun) {
+    writeJsonAtomic(paths.metaJson, meta);
+  }
   actions.push(`Estado global guardado: ${paths.metaJson} (wikiEnabled: ${wikiEnabled})`);
 
   // 5. Registrar SessionStart en ~/.gemini/config/hooks.json y ~/.claude/settings.json
@@ -275,11 +300,9 @@ export async function runInstallGlobal(flags = {}) {
           }
         ]
       };
-      writeTextSafe(
-        paths.geminiHooksJson,
-        JSON.stringify(hooksConfig, null, 2) + '\n',
-        dryRun
-      );
+      if (!dryRun) {
+        writeJsonAtomic(paths.geminiHooksJson, hooksConfig);
+      }
       actions.push(`Hook SessionStart registrado en: ${paths.geminiHooksJson}`);
     }
 
@@ -292,24 +315,55 @@ export async function runInstallGlobal(flags = {}) {
     }
   }
 
+  if (jsonOutput) {
+    console.log(
+      JSON.stringify(
+        {
+          ok: true,
+          version: PACKAGE_VERSION,
+          dryRun,
+          repo,
+          wikiEnabled,
+          hooksRegistered: !noHook,
+          actions,
+          warnings
+        },
+        null,
+        2
+      )
+    );
+    return 0;
+  }
+
+  const theme = createGuideTheme(shouldUseColor(flags));
   console.log(
-    dryRun
-      ? `[dry-run] Instalación global simulada de skill-workflow v${PACKAGE_VERSION}`
-      : `skill-workflow v${PACKAGE_VERSION} instalado globalmente.`
+    renderHeader(
+      theme,
+      dryRun
+        ? `[dry-run] Instalación global simulada de skill-workflow v${PACKAGE_VERSION}`
+        : `skill-workflow v${PACKAGE_VERSION} instalado globalmente.`
+    )
   );
   for (const item of actions) {
-    console.log(`  [OK] ${item}`);
+    console.log(`  ${renderStatusLine(theme, 'OK', item)}`);
   }
   for (const warn of warnings) {
-    console.log(`  [WARN] ${warn}`);
+    console.log(`  ${renderStatusLine(theme, 'WARN', warn)}`);
   }
   console.log('');
-  console.log('Comportamiento activo desde ahora:');
-  console.log('  - Tus agentes aplican la Capa A automáticamente en cualquier proyecto.');
-  console.log('  - Al continuar un proyecto se verificará si hay nueva versión (avisa y pregunta antes de actualizar).');
+  console.log(theme.dim('Comportamiento activo desde ahora:'));
+  console.log(theme.dim('  - Tus agentes aplican la Capa A automáticamente en cualquier proyecto.'));
+  console.log(theme.dim('  - Al continuar un proyecto se verificará si hay nueva versión (avisa y pregunta antes de actualizar).'));
   if (repo.includes('<tu-usuario>')) {
-    console.log('  - Nota: reemplaza <tu-usuario> con --repo <owner/skill-workflow> cuando publiques tu repo en GitHub.');
+    console.log(theme.dim('  - Nota: reemplaza <tu-usuario> con --repo <owner/skill-workflow> cuando publiques tu repo en GitHub.'));
   }
+  console.log('');
+  console.log(
+    renderNextStep(theme, 'Inicializa un proyecto o diagnostica tu entorno actual.', [
+      'swf doctor',
+      'swf init'
+    ])
+  );
 
   return 0;
 }

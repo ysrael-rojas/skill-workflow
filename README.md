@@ -1,7 +1,7 @@
 # `skill-workflow` — Contrato Universal de Desarrollo de Software
 
 [![CI](https://github.com/ysrael-rojas/skill-workflow/actions/workflows/ci.yml/badge.svg)](https://github.com/ysrael-rojas/skill-workflow/actions/workflows/ci.yml)
-![Versión](https://img.shields.io/badge/version-v1.6.0-blue)
+![Versión](https://img.shields.io/badge/version-v1.7.0-blue)
 ![Node](https://img.shields.io/badge/node-%3E%3D18-brightgreen)
 ![Zero deps](https://img.shields.io/badge/dependencies-0-success)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
@@ -22,10 +22,11 @@ swf status                                   # Resumen ejecutivo en 1 pantalla y
 swf install-global                           # Instalación global única (Capa A + Skill + hook)
 swf init                                     # Inicializa dev, AGENTS.md, changelog y .githooks/
 swf wiki status                              # Estado de la memoria persistente opcional (LLM Wiki)
+swf wiki search "<texto>"                    # Busca en la wiki (modo repo o external)
 swf guide                                    # Comandos sugeridos de commit, push y PR
-swf log --asked "..." --done "..."           # Registra un micro-cambio en docs/registro-cambios.md
+swf log --asked "..." --done "..."           # Registra un micro-cambio (interactivo en TTY sin flags)
 swf doctor                                   # Audita el repo y sugiere comandos para corregir avisos
-swf release --check                          # Checklist pre-release antes de PR a main
+swf release --check                          # Checklist pre-release antes de PR a main (default solo lectura)
 swf update                                   # Actualiza Capa A local y hooks sin tocar tu perfil
 swf check-update                             # Compara versiones local, global y GitHub
 swf uninstall-global                         # Revierte limpiamente la instalación global
@@ -66,7 +67,7 @@ Cuando trabajas con agentes de IA en varios repositorios a la vez, suelen repeti
 |---|---|---|
 | **1. Regla global `always_on` + Skill** | Carga la Capa A en cada sesión de tus agentes y aporta la skill `skill-workflow` para inicializar o liberar a `main`. | **Sí**, actúa desde el primer turno. |
 | **2. Hook `SessionStart`** | Al abrir o continuar un proyecto, revisa en segundo plano si hay una versión nueva en tu PC o en GitHub y **te avisa preguntando si deseas actualizar**. | **Sí**, se ejecuta 1 vez al iniciar sesión. |
-| **3. CLI `init` / `update` / `doctor` / `guide`** | Opcional por proyecto: autodetecta tu stack (`Node`, `Python`, `Go`, `Rust`), crea la rama `dev`, genera `AGENTS.md`, `docs/registro-cambios.md`, activa candados en `.githooks/` y ofrece ayuda guiada de commit/push/PR (`swf guide`). | Se ejecuta cuando quieres blindar un repo o consultar comandos listos para copiar. |
+| **3. CLI `init` / `status` / `log` / `guide` / `release` / `wiki` / `update` / `doctor`** | Blinda el repo por proyecto: autodetecta tu stack (`Node`, `Python`, `Go`, `Rust`), ofrece wizard en `init` (`--yes`/`-y` para omitirlo), crea `dev`, `AGENTS.md`, `docs/registro-cambios.md` (`swf log`), `.githooks/`, vista rápida (`swf status`), pre-release (`swf release`), ayuda Git/PR (`swf guide`) y memoria persistente opcional (`swf wiki`). | Se ejecuta cuando quieres blindar, consultar o liberar un repo. |
 
 ---
 
@@ -113,7 +114,7 @@ Cuando quieras que un repositorio concreto tenga **candados reales en Git**, per
 npx --yes github:ysrael-rojas/skill-workflow#main init
 ```
 
-*(Si la carpeta aún no tiene Git, puedes añadir `--init-git` para crear el repo con rama `main`.)*
+En terminal interactiva (TTY), `swf init` lanza un **wizard breve** (Git si falta, CI/PR de GitHub, `gitGuide`, `CLAUDE.md` y LLM Wiki `repo`/`external`). Usa `--yes` (`-y`) para aplicar defaults sin preguntas, o `--init-git` si la carpeta aún no tiene Git.
 
 **¿Qué crea en el repositorio?**
 - `.agents/rules/contract.md` → copia local de la Capa A (para que cualquier compañero o clon tenga las reglas).
@@ -143,9 +144,14 @@ Abres / continúas un proyecto con tu agente de IA
    │           ├─ Micro-cambio (1-2 archivos simples) ──► Aplica en dev + verifica + registra en docs/registro-cambios.md
    │           └─ Cambio significativo (o duda)      ──► Investiga -> Pregunta -> Plan -> Espera TU confirmación -> Implementa en dev
    │
-   └─► 3. Git Hooks locales (si corriste `init`)
-          ├─ `pre-commit`: bloquea commits directos en main/master (solo permite merges desde dev o hotfix/*)
-          └─ `pre-push`: bloquea borrado o force-push sobre main/master
+   └─► 3. Git Hooks locales y CLI diario (si corriste `init`)
+          ├─ `pre-commit`: bloquea commits directos en main/master y secretos/archivos sensibles (incl. rutas UTF-8)
+          ├─ `pre-push`: bloquea borrado o force-push sobre main/master
+          ├─ `swf status`: resumen ejecutivo y siguiente paso recomendado
+          ├─ `swf log`: registra micro-cambios en `docs/registro-cambios.md` (interactivo en TTY sin flags)
+          ├─ `swf guide`: comandos listos para commit, push y PR (`[POST-MERGE]` incluido)
+          ├─ `swf release`: checklist pre-release antes de promover `dev -> main`
+          └─ `swf wiki`: memoria persistente opcional (13 subcomandos, modo `repo` o `external`)
 ```
 
 ---
@@ -228,18 +234,18 @@ skill-workflow <comando> [opciones]   # o su alias corto: swf
 
 | Comando | Descripción | Opciones principales |
 |---|---|---|
-| `install-global` | Instala Capa A global (`always_on`), Skill global y hook `SessionStart`. | `--repo <owner/repo>`, `--with-claude`, `--with-wiki`, `--no-wiki`, `--no-hook`, `--home <dir>`, `--dry-run` |
+| `install-global` | Instala Capa A global (`always_on`), Skill global y hook `SessionStart`. | `--repo <owner/repo>`, `--with-claude`, `--with-wiki`, `--no-wiki`, `--no-hook` / `--no-hooks`, `--home <dir>`, `--dry-run`, `--color`, `--no-color`, `--json` |
 | `uninstall-global` | Revierte limpiamente el bloque marcado en `AGENTS.md`/`CLAUDE.md`, `hooks.json`, skills y runtime de `~/.skill-workflow/` (preserva `wikis/`). | `--home <dir>`, `--dry-run`, `--json` |
-| `init` | Inicializa el proyecto actual (`dev`, `AGENTS.md`, `docs/registro-cambios.md`, `.githooks/`, chequeo Git/GitHub). | `--init-git`, `--force`, `--with-claude`, `--with-github`, `--with-env`, `--with-guide`, `--with-wiki`, `--no-wiki`, `--wiki-mode <repo\|external>`, `--no-hooks`, `--repo <owner/repo>`, `--dry-run` |
-| `update` | Actualiza Capa A local y hooks gestionados (incluye candado anti-secretos) sin pisar tu perfil, tu changelog, `docs/wiki/` ni tu preferencia `gitGuide`. | `--repo <owner/repo>`, `--dry-run` |
-| `wiki [subcmd]` | Gestiona la memoria persistente opcional LLM Wiki (`init`, `status`, `context`, `lint`, `on`, `off`, `review`). | `--mode <repo\|external>`, `--type <tipo>`, `--all`, `--force`, `--dry-run`, `--home <dir>`, `--color`, `--no-color`, `--json` |
-| `status` | Resumen ejecutivo de 1 pantalla: rama, sync `dev`/`main`, cambios, seguridad y siguiente paso. | `--color`, `--no-color`, `--json`, `--home <dir>` |
+| `init` | Inicializa el proyecto actual (`dev`, `AGENTS.md`, `docs/registro-cambios.md`, `.githooks/`, wizard en TTY). | `--yes` (`-y`), `--init-git`, `--force`, `--with-claude`, `--with-github`, `--with-env`, `--with-guide`, `--with-wiki`, `--no-wiki`, `--wiki-mode <repo\|external>`, `--no-hooks`, `--repo <owner/repo>`, `--home <dir>`, `--dry-run`, `--color`, `--no-color`, `--json` |
+| `update` | Actualiza Capa A local y hooks gestionados (bloquea en `main`/`master` y protege JSON corrupto) sin pisar tu perfil, tu changelog, `docs/wiki/` ni `gitGuide`. | `--repo <owner/repo>`, `--home <dir>`, `--dry-run`, `--color`, `--no-color`, `--json` |
+| `wiki [subcmd]` | Gestiona la memoria persistente opcional LLM Wiki (13 subcomandos: `init`, `status`, `context`, `lint`, `on`, `off`, `review`, `add`, `resolve`, `search`, `migrate`, `path`, `prune`). | `--mode`/`--to <repo\|external>`, `--title`, `--detail`, `--sources`, `--id`, `--note`, `--status`, `--query`, `--type <tipo>`, `--all`, `--force`, `--dry-run`, `--home <dir>`, `--color`, `--no-color`, `--json` |
+| `status` | Resumen ejecutivo de 1 pantalla: rama, sync `dev`/`main`, cambios, seguridad, wiki y siguiente paso. | `--color`, `--no-color`, `--json`, `--home <dir>` |
 | `guide [subcmd]` | Muestra ayuda guiada con colores únicos para commit, push y PR (consola `gh` + web GitHub). Subcomandos: `on`, `off`, `status`, `commit`, `push`, `pr`. | `--shell <ps\|bash>`, `--base <rama>`, `--type <tipo>`, `--scope <alcance>`, `--msg <texto>`, `--color`, `--no-color`, `--json` |
-| `log` | Registra un micro-cambio en `docs/registro-cambios.md` autodetectando fecha, rama y archivos (bloquea en `main`/`master` sin `--ref`). | `--asked <texto>`, `--done <texto>`, `--files <a,b>`, `--ref <rama>`, `--date <fecha>`, `--dry-run`, `--json` |
+| `log` | Registra un micro-cambio en `docs/registro-cambios.md` (interactivo en TTY si faltan `--asked`/`--done`; bloquea en `main`/`master` sin `--ref`). | `--asked <texto>`, `--done <texto>`, `--files <a,b>`, `--ref <rama>`, `--date <fecha>`, `--dry-run`, `--color`, `--no-color`, `--json` |
 | `commands` | Hoja de referencia rápida agrupada por escenario (alias: `list`, `cheat`). | `--color`, `--no-color`, `--json` |
-| `doctor` | Audita Git, rama `dev`, remoto GitHub, `AGENTS.md`, hooks, `gitGuide` y versiones con sugerencias accionables. | `--online`, `--release`, `--run-tests`, `--color`, `--no-color`, `--json`, `--home <dir>` |
-| `release` | Ejecuta el checklist pre-release antes de abrir PR hacia `main` (`--check` por defecto). | `--check`, `--run-tests`, `--online`, `--color`, `--no-color`, `--json`, `--home <dir>` |
-| `check-update` | Compara versiones local, global y de GitHub. | `--force-refresh`, `--online`, `--repo <owner/repo>`, `--json` |
+| `doctor` | Audita Git, rama `dev`/`DETACHED HEAD`, remoto GitHub, `AGENTS.md`, hooks, `gitGuide`, wiki y versiones con sugerencias accionables. | `--online`, `--release`, `--run-tests`, `--color`, `--no-color`, `--json`, `--home <dir>` |
+| `release` | Ejecuta el checklist pre-release de solo lectura antes de abrir PR hacia `main` (`--check` es alias compatible). | `--check`, `--run-tests`, `--online`, `--color`, `--no-color`, `--json`, `--home <dir>` |
+| `check-update` | Compara versiones local, global y de GitHub. | `--force-refresh`, `--online`, `--repo <owner/repo>`, `--home <dir>`, `--color`, `--no-color`, `--json` |
 | `help [cmd]` / `--help` | Muestra ayuda general o específica de un comando (`swf <cmd> --help`). | `-h` |
 | `version` / `--version` | Muestra la versión instalada del CLI. | `-v` |
 
@@ -253,7 +259,15 @@ Basada en el patrón **LLM Wiki**, permite mantener conocimiento estructural del
 - **Dos modos:**
   - **`repo` (`docs/wiki/`):** se versiona en Git y se comparte con el equipo en PRs. Para prevenir *prompt injection* en repos clonados, `SessionStart` solo inyecta su `index.md` tras aprobar localmente el proyecto (`swf wiki init` / `swf wiki on`).
   - **`external` (`~/.skill-workflow/wikis/<slug>/`):** memoria privada registrada en `~/.skill-workflow/wikis/registry.json` sin crear ningún archivo dentro de repos de terceros o clientes.
-- **Seguridad y preservación:** `swf wiki lint` y `.githooks/pre-commit` escanean posibles secretos; `SessionStart` acota el extracto (`<= 40` líneas / `2.5 KB`) y lo marca como referencia no confiable; `swf uninstall-global` **preserva siempre** `~/.skill-workflow/wikis/`.
+- **Seguridad y preservación:** `swf wiki lint` y `.githooks/pre-commit` escanean posibles secretos; `SessionStart` acota el extracto (`<= 40` líneas / `2.5 KB`), escapa XML y lo marca como referencia no confiable; `swf uninstall-global` **preserva siempre** `~/.skill-workflow/wikis/`.
+- **13 subcomandos:** `init`, `status`, `context`, `lint`, `on`, `off`, `review`, `add`, `resolve`, `search`, `migrate`, `path` y `prune`.
+
+#### Receta diaria en chat con tu agente (LLM Wiki)
+1. **Bootstrap (1ª vez):** *"Revisa el repo y haz bootstrap de la LLM Wiki (`architecture.md`, `index.md`, ADRs clave y `log.md`)."*
+2. **Compilar al cerrar un cambio significativo:** *"Antes de cerrar, compila los cambios de arquitectura/decisiones/gotchas en la wiki y dime `Wiki: actualizada (...)` o `Wiki: sin cambios (...)`."*
+3. **Registrar ADR o gotcha puntual:** *"Crea el próximo ADR en `docs/wiki/decisions/` sobre `<decisión>`"* o ejecuta `swf wiki add` (interactivo en TTY) / `swf wiki resolve G-001`.
+4. **Revisión Nivel 1 (periódica):** corre `swf wiki review` y pega el prompt en el chat (o pide: *"Revisa los ítems abiertos de `gotchas.md` y propón cuáles resolver o promover"*).
+5. **Preferencias personales globales:** guárdalas en `~/.gemini/config/AGENTS.md` **fuera** del bloque `<!-- skill-workflow:start/end -->` (las notas del proyecto viven en la wiki, nunca duplicadas en preferencias globales).
 
 ---
 

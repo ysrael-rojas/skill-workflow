@@ -57,7 +57,7 @@ export async function runCommands(flags = {}) {
   lines.push(theme.dim('Más detalles:'));
   lines.push(`  ${theme.cmd('swf <comando> --help')}   ${theme.dim('Opciones y ejemplos de un comando')}`);
   lines.push(`  ${theme.cmd('swf help <comando>')}     ${theme.dim('Equivalente a --help por comando')}`);
-  lines.push(theme.dim('  Guía completa: docs/guia-comandos.md'));
+  lines.push(theme.dim('  Repositorio y docs: https://github.com/ysrael-rojas/skill-workflow'));
 
   console.log(lines.join('\n'));
   return 0;

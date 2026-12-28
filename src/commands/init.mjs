@@ -12,8 +12,9 @@ import {
   ensureDevBranch,
   initGitRepo,
   inspectGitStatus,
-  isPathIgnoredByGit
+  isEnvProtectedInRepoGitignore
 } from '../git.mjs';
+import { readJsonState, writeJsonAtomic } from '../json-store.mjs';
 import { renderCiWorkflow } from '../ci-template.mjs';
 import { askChoice, askConfirm, isInteractive } from '../prompt.mjs';
 import {
@@ -24,6 +25,13 @@ import {
   upsertGitignoreSecretsBlock,
   upsertWikiAgentsBlock
 } from '../templates.mjs';
+import {
+  createGuideTheme,
+  renderHeader,
+  renderNextStep,
+  renderStatusLine,
+  shouldUseColor
+} from '../ui.mjs';
 import { readJsonIfExists } from '../update-check.mjs';
 import { initProjectWiki } from '../wiki.mjs';
 
@@ -45,35 +53,108 @@ function writeFileManaged(filePath, content, { force = false, dryRun = false, al
 export async function runInit(flags = {}, cwd = process.cwd()) {
   const dryRun = Boolean(flags['dry-run']);
   const force = Boolean(flags.force);
-  const initGit = Boolean(flags['init-git']);
-  const withClaude = Boolean(flags['with-claude']);
-  const withGithub = Boolean(flags['with-github']);
+  const yes = Boolean(flags.yes);
+  const jsonOutput = Boolean(flags.json);
+  let initGit = Boolean(flags['init-git']);
+  let withClaude = Boolean(flags['with-claude']);
+  let withGithub = Boolean(flags['with-github']);
   const withEnv = Boolean(flags['with-env']);
-  const withGuide = Boolean(flags['with-guide']);
+  let withGuide = Boolean(flags['with-guide']);
   const withWikiFlag = Boolean(flags['with-wiki']);
   const noWikiFlag = Boolean(flags['no-wiki']);
   const rawWikiMode = flags['wiki-mode'] !== undefined ? String(flags['wiki-mode']).trim().toLowerCase() : null;
   const noHooks = Boolean(flags['no-hooks']);
   const repo = resolveRepoSlug(flags.repo);
 
-  if (withWikiFlag && noWikiFlag) {
-    console.error('No puedes usar --with-wiki y --no-wiki al mismo tiempo.');
+  const fail = (message) => {
+    if (jsonOutput) {
+      console.log(JSON.stringify({ ok: false, error: message }, null, 2));
+    } else {
+      console.error(message);
+    }
     return 1;
+  };
+
+  if (withWikiFlag && noWikiFlag) {
+    return fail('No puedes usar --with-wiki y --no-wiki al mismo tiempo.');
   }
   if (rawWikiMode !== null && rawWikiMode !== 'repo' && rawWikiMode !== 'external') {
-    console.error(`Modo de wiki inválido "${flags['wiki-mode']}". Usa --wiki-mode repo o --wiki-mode external.`);
-    return 1;
+    return fail(`Modo de wiki inválido "${flags['wiki-mode']}". Usa --wiki-mode repo o --wiki-mode external.`);
   }
 
   const manifestPath = path.join(cwd, '.agents', 'skill-workflow.json');
-  const existingManifest = readJsonIfExists(manifestPath);
+  const manifestState = readJsonState(manifestPath);
+  if (manifestState.status === 'corrupted') {
+    return fail(
+      `El manifiesto ${manifestPath} contiene JSON inválido (${manifestState.error?.message || manifestState.error}). Repáralo antes de ejecutar init para no sobrescribir tu configuración.`
+    );
+  }
+  const existingManifest =
+    manifestState.status === 'ok' &&
+    manifestState.data &&
+    typeof manifestState.data === 'object' &&
+    !Array.isArray(manifestState.data)
+      ? manifestState.data
+      : null;
+
+  const hasExplicitOptInFlags =
+    withGithub ||
+    withGuide ||
+    withClaude ||
+    withWikiFlag ||
+    noWikiFlag ||
+    rawWikiMode !== null;
 
   const createdOrUpdated = [];
   const skipped = [];
   const warnings = [];
 
-  // 1. Verificar Git e inicializar si --init-git
+  // 1. Verificar Git (y wizard breve opcional en TTY cuando no se pasó --yes ni flags explícitos)
   let git = inspectGitStatus(cwd);
+  let wikiAction = null;
+  const runWizard = !yes && !hasExplicitOptInFlags && isInteractive({ flags });
+
+  if (runWizard) {
+    if (git.gitAvailable && !git.isRepo && !initGit) {
+      initGit = await askConfirm('Esta carpeta no tiene Git. ¿Deseas inicializarlo con rama "main"?', {
+        defaultYes: true
+      });
+    }
+    if (!fs.existsSync(path.join(cwd, '.github', 'workflows', 'ci.yml'))) {
+      withGithub = await askConfirm('¿Agregar plantillas de GitHub (PR template, protect-main-source y CI)?', {
+        defaultYes: true
+      });
+    }
+    if (!existingManifest?.gitGuide) {
+      withGuide = await askConfirm('¿Activar el modo guía Git/PR automático (gitGuide: true)?', {
+        defaultYes: false
+      });
+    }
+    if (!fs.existsSync(path.join(cwd, 'CLAUDE.md'))) {
+      withClaude = await askConfirm('¿Generar también CLAUDE.md para Claude Code?', {
+        defaultYes: false
+      });
+    }
+    if (!existingManifest?.wiki) {
+      const wantsWiki = await askConfirm('¿Deseas inicializar la memoria persistente (LLM Wiki) en este proyecto?', {
+        defaultYes: false
+      });
+      if (wantsWiki) {
+        const chosenMode = await askChoice(
+          '¿Dónde deseas almacenar la wiki del proyecto?',
+          [
+            { value: 'repo', label: `En el repositorio (${WIKI_REPO_DIR}/)` },
+            { value: 'external', label: 'Externa en tu equipo (~/.skill-workflow/wikis/<slug>/)' }
+          ],
+          { defaultValue: 'repo' }
+        );
+        wikiAction = { mode: chosenMode };
+      }
+    }
+  } else if (withWikiFlag || rawWikiMode !== null) {
+    wikiAction = { mode: rawWikiMode || 'repo' };
+  }
+
   if (!git.gitAvailable) {
     warnings.push('Git no está instalado o no está en PATH.');
   } else if (!git.isRepo) {
@@ -132,30 +213,6 @@ export async function runInit(flags = {}, cwd = process.cwd()) {
   // 4. Autodetectar perfil del proyecto
   const profile = detectProjectProfile(cwd);
 
-  // 4b. Determinar opt-in opcional de LLM Wiki
-  let wikiAction = null;
-  if (withWikiFlag || rawWikiMode !== null) {
-    wikiAction = { mode: rawWikiMode || 'repo' };
-  } else if (noWikiFlag) {
-    wikiAction = null;
-  } else if (!existingManifest?.wiki && isInteractive({ flags })) {
-    const wantsWiki = await askConfirm(
-      '¿Deseas inicializar la memoria persistente (LLM Wiki) en este proyecto?',
-      { defaultYes: false }
-    );
-    if (wantsWiki) {
-      const chosenMode = await askChoice(
-        '¿Dónde deseas almacenar la wiki del proyecto?',
-        [
-          { value: 'repo', label: `En el repositorio (${WIKI_REPO_DIR}/)` },
-          { value: 'external', label: 'Externa en tu equipo (~/.skill-workflow/wikis/<slug>/)' }
-        ],
-        { defaultValue: 'repo' }
-      );
-      wikiAction = { mode: chosenMode };
-    }
-  }
-
   // 5. Escribir archivos gestionados y plantillas
   const contractStatus = writeFileManaged(
     path.join(cwd, '.agents', 'rules', 'contract.md'),
@@ -184,30 +241,31 @@ export async function runInit(flags = {}, cwd = process.cwd()) {
     manifest.wiki = existingManifest.wiki;
   }
 
-  const manifestStatus = writeFileManaged(
-    manifestPath,
-    JSON.stringify(manifest, null, 2) + '\n',
-    { dryRun, alwaysOverwrite: true }
-  );
-  createdOrUpdated.push(`.agents/skill-workflow.json (${manifestStatus})`);
+  const manifestExisted = fs.existsSync(manifestPath);
+  if (!dryRun) {
+    writeJsonAtomic(manifestPath, manifest);
+  }
+  createdOrUpdated.push(`.agents/skill-workflow.json (${manifestExisted ? 'updated' : 'created'})`);
 
   const shouldHaveRepoWikiBlock =
     wikiAction?.mode === 'repo' ||
     (existingManifest?.wiki?.mode === 'repo' && existingManifest?.wiki?.enabled !== false);
 
-  const baseAgentsRendered = renderTemplate(readTemplate('AGENTS.md.tmpl'), {
-    PROJECT_NAME: profile.projectName,
-    CONTRACT_VERSION: PACKAGE_VERSION,
-    LINT_CMD: profile.lintCmd,
-    TYPECHECK_CMD: profile.typecheckCmd,
-    TEST_CMD: profile.testCmd,
-    BUILD_CMD: profile.buildCmd,
-    DEV_DB: profile.devDb,
-    PROD_DB: profile.prodDb,
-    SEED_GUARD: profile.seedGuard
-  });
+  const baseAgentsRendered = normalizeLf(
+    renderTemplate(readTemplate('AGENTS.md.tmpl'), {
+      PROJECT_NAME: profile.projectName,
+      CONTRACT_VERSION: PACKAGE_VERSION,
+      LINT_CMD: profile.lintCmd,
+      TYPECHECK_CMD: profile.typecheckCmd,
+      TEST_CMD: profile.testCmd,
+      BUILD_CMD: profile.buildCmd,
+      DEV_DB: profile.devDb,
+      PROD_DB: profile.prodDb,
+      SEED_GUARD: profile.seedGuard
+    })
+  );
   const agentsRendered = shouldHaveRepoWikiBlock
-    ? upsertWikiAgentsBlock(baseAgentsRendered)
+    ? normalizeLf(upsertWikiAgentsBlock(baseAgentsRendered))
     : baseAgentsRendered;
   const agentsPath = path.join(cwd, 'AGENTS.md');
   const agentsStatus = writeFileManaged(agentsPath, agentsRendered, {
@@ -216,9 +274,9 @@ export async function runInit(flags = {}, cwd = process.cwd()) {
   });
   if (agentsStatus === 'skipped') {
     if (wikiAction?.mode === 'repo') {
-      const currentAgents = fs.readFileSync(agentsPath, 'utf8');
-      const nextAgents = upsertWikiAgentsBlock(currentAgents);
-      if (nextAgents !== currentAgents) {
+      const currentAgentsNorm = normalizeLf(fs.readFileSync(agentsPath, 'utf8'));
+      const nextAgents = normalizeLf(upsertWikiAgentsBlock(currentAgentsNorm));
+      if (nextAgents !== currentAgentsNorm) {
         if (!dryRun) {
           fs.writeFileSync(agentsPath, nextAgents, 'utf8');
         }
@@ -234,23 +292,27 @@ export async function runInit(flags = {}, cwd = process.cwd()) {
   }
 
   if (wikiAction) {
-    const wikiResult = initProjectWiki({
-      cwd,
-      homeDir: flags.home,
-      mode: wikiAction.mode,
-      force,
-      dryRun,
-      projectName: profile.projectName,
-      remoteUrl: git.originUrl
-    });
+    let wikiResult;
+    try {
+      wikiResult = initProjectWiki({
+        cwd,
+        homeDir: flags.home,
+        mode: wikiAction.mode,
+        force,
+        dryRun,
+        projectName: profile.projectName,
+        remoteUrl: git.originUrl
+      });
+    } catch (err) {
+      return fail(err?.message || String(err));
+    }
+
     if (wikiAction.mode === 'repo') {
       createdOrUpdated.push(
         `${WIKI_REPO_DIR}/ (wiki repo: ${wikiResult.created.length} creado(s), ${wikiResult.updated.length} actualizado(s), ${wikiResult.skipped.length} omitido(s))`
       );
     } else {
-      createdOrUpdated.push(
-        `LLM Wiki externa inicializada (${wikiResult.wikiDir})`
-      );
+      createdOrUpdated.push(`LLM Wiki externa inicializada (${wikiResult.wikiDir})`);
     }
 
     const globalMeta = readJsonIfExists(getGlobalPaths(flags.home).metaJson);
@@ -263,7 +325,7 @@ export async function runInit(flags = {}, cwd = process.cwd()) {
 
   const logStatus = writeFileManaged(
     path.join(cwd, 'docs', 'registro-cambios.md'),
-    readTemplate(path.join('docs', 'registro-cambios.md')),
+    normalizeLf(readTemplate(path.join('docs', 'registro-cambios.md'))),
     { force, dryRun }
   );
   if (logStatus === 'skipped') {
@@ -272,12 +334,12 @@ export async function runInit(flags = {}, cwd = process.cwd()) {
     createdOrUpdated.push(`docs/registro-cambios.md (${logStatus})`);
   }
 
-  // Bloque seguro anti-secretos en .gitignore (sin borrar reglas existentes)
+  // Bloque seguro anti-secretos en .gitignore (sin borrar reglas existentes ni confiar en gitignore global)
   const gitignorePath = path.join(cwd, '.gitignore');
   const gitignoreExists = fs.existsSync(gitignorePath);
   const existingGitignore = gitignoreExists ? fs.readFileSync(gitignorePath, 'utf8') : '';
   const envAlreadyIgnored = git.isRepo
-    ? isPathIgnoredByGit(cwd, '.env')
+    ? isEnvProtectedInRepoGitignore(cwd)
     : /^\.env\s*$/m.test(existingGitignore);
   if (!gitignoreExists || !envAlreadyIgnored) {
     const updatedGitignore = upsertGitignoreSecretsBlock(existingGitignore);
@@ -296,7 +358,7 @@ export async function runInit(flags = {}, cwd = process.cwd()) {
   if (withEnv || profile.hasPersistence) {
     const envStatus = writeFileManaged(
       path.join(cwd, '.env.prod.example'),
-      readTemplate('env.prod.example'),
+      normalizeLf(readTemplate('env.prod.example')),
       { force, dryRun }
     );
     if (envStatus === 'skipped') {
@@ -309,7 +371,7 @@ export async function runInit(flags = {}, cwd = process.cwd()) {
   if (withClaude) {
     const claudeStatus = writeFileManaged(
       path.join(cwd, 'CLAUDE.md'),
-      readTemplate('CLAUDE.md.tmpl'),
+      normalizeLf(readTemplate('CLAUDE.md.tmpl')),
       { force, dryRun }
     );
     if (claudeStatus === 'skipped') {
@@ -322,7 +384,7 @@ export async function runInit(flags = {}, cwd = process.cwd()) {
   if (withGithub) {
     const prTplStatus = writeFileManaged(
       path.join(cwd, '.github', 'PULL_REQUEST_TEMPLATE.md'),
-      readTemplate(path.join('github', 'PULL_REQUEST_TEMPLATE.md')),
+      normalizeLf(readTemplate(path.join('github', 'PULL_REQUEST_TEMPLATE.md'))),
       { force, dryRun }
     );
     if (prTplStatus === 'skipped') {
@@ -333,7 +395,7 @@ export async function runInit(flags = {}, cwd = process.cwd()) {
 
     const wfStatus = writeFileManaged(
       path.join(cwd, '.github', 'workflows', 'protect-main-source.yml'),
-      readTemplate(path.join('github', 'workflows', 'protect-main-source.yml')),
+      normalizeLf(readTemplate(path.join('github', 'workflows', 'protect-main-source.yml'))),
       { force, dryRun }
     );
     if (wfStatus === 'skipped') {
@@ -398,27 +460,59 @@ export async function runInit(flags = {}, cwd = process.cwd()) {
       } else {
         createdOrUpdated.push('[dry-run] Configuraría git config core.hooksPath .githooks');
       }
+    } else if (initGit && dryRun) {
+      createdOrUpdated.push('[dry-run] Configuraría git config core.hooksPath .githooks');
     }
   }
 
+  if (jsonOutput) {
+    console.log(
+      JSON.stringify(
+        {
+          ok: true,
+          dryRun,
+          projectName: profile.projectName,
+          stack: profile.stack,
+          version: PACKAGE_VERSION,
+          createdOrUpdated,
+          skipped,
+          warnings
+        },
+        null,
+        2
+      )
+    );
+    return 0;
+  }
+
   // Resumen
+  const theme = createGuideTheme(shouldUseColor(flags));
   console.log(
-    dryRun
-      ? `[dry-run] Inicialización simulada de "${profile.projectName}" (stack: ${profile.stack})`
-      : `Proyecto "${profile.projectName}" inicializado con skill-workflow v${PACKAGE_VERSION} (stack: ${profile.stack}).`
+    renderHeader(
+      theme,
+      dryRun
+        ? `[dry-run] Inicialización simulada de "${profile.projectName}" (stack: ${profile.stack})`
+        : `Proyecto "${profile.projectName}" inicializado con skill-workflow v${PACKAGE_VERSION} (stack: ${profile.stack}).`
+    )
   );
   for (const item of createdOrUpdated) {
-    console.log(`  [OK] ${item}`);
+    console.log(`  ${renderStatusLine(theme, 'OK', item)}`);
   }
   for (const item of skipped) {
-    console.log(`  [SKIP] ${item}`);
+    console.log(`  ${renderStatusLine(theme, 'SKIP', item)}`);
   }
   for (const warn of warnings) {
-    console.log(`  [WARN] ${warn}`);
+    console.log(`  ${renderStatusLine(theme, 'WARN', warn)}`);
   }
   if (!noHooks && git.isRepo && !git.hasHusky && (!git.hooksPath || git.hooksPath === '.githooks')) {
     console.log('');
-    console.log('Siguiente paso recomendado: haz commit de estos archivos en "dev" y fusiónalos en "main" para que .githooks/ proteja ambas ramas.');
+    console.log(
+      renderNextStep(
+        theme,
+        'Haz commit de estos archivos en "dev" y fusiónalos en "main" para que .githooks/ proteja ambas ramas.',
+        ['swf status', 'swf guide commit']
+      )
+    );
   }
 
   return 0;

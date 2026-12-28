@@ -26,7 +26,7 @@ export function renderTemplate(template, vars) {
 }
 
 export function normalizeLf(content) {
-  return content.replace(/\r\n/g, '\n');
+  return String(content ?? '').replace(/\r\n?/g, '\n');
 }
 
 export const SECRETS_GITIGNORE_START = '# skill-workflow:secrets:start';
@@ -131,7 +131,7 @@ export const WIKI_AGENTS_BLOCK = [
   '- **Índice:** `docs/wiki/index.md` (fuente de verdad estructural; micro-cambios siguen yendo solo a `docs/registro-cambios.md`).',
   '- **Lectura:** antes de cambios significativos o bugs complejos, revisa `index.md` y sus páginas relevantes.',
   '- **Compilación:** al cerrar cambios significativos o bugs no triviales, actualiza la wiki si cambió arquitectura, decisiones o gotchas, registra en `docs/wiki/log.md` y declara `Wiki: actualizada (...)` o `Wiki: sin cambios (...)`.',
-  '- **Con Engram:** no duplicar hechos estructurales del proyecto en Engram; la wiki y el código prevalecen.'
+  '- **Precedencia e higiene:** el código fuente e historial Git prevalecen sobre notas antiguas; nunca guardar secretos ni PII en la wiki.'
 ].join('\n');
 
 export function upsertWikiAgentsBlock(existingContent = '', wikiBlockBody = WIKI_AGENTS_BLOCK) {

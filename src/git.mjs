@@ -1,6 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isSensitiveFile } from './security-rules.mjs';
+
+export { isSensitiveFile };
 
 function runGit(cwd, args, { trim = true } = {}) {
   try {
@@ -189,7 +192,7 @@ export function configureHooksPath(cwd, hooksDir = '.githooks') {
  */
 export function parseGitHubRepoSlug(url) {
   if (!url || typeof url !== 'string') return null;
-  const match = url.trim().match(/github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/i);
+  const match = url.trim().match(/github\.com(?::\d+)?[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/i);
   return match ? match[1] : null;
 }
 
@@ -208,38 +211,53 @@ export function isGhAvailable() {
   }
 }
 
-const SAFE_ENV_TEMPLATE_BASENAMES = new Set([
-  '.env.example',
-  '.env.prod.example',
-  '.env.sample',
-  '.env.template'
-]);
-
-/**
- * Identifies files that likely contain secrets and should not be staged blindly.
- */
-export function isSensitiveFile(filePath) {
-  if (!filePath || typeof filePath !== 'string') return false;
-  const base = path.posix.basename(filePath.replace(/\\/g, '/')).toLowerCase();
-  if (SAFE_ENV_TEMPLATE_BASENAMES.has(base)) {
-    return false;
-  }
-  if (base === '.env' || base.startsWith('.env.')) {
-    return true;
-  }
-  if (base.endsWith('.pem') || base.endsWith('.key')) {
-    return true;
-  }
-  if (base === 'id_rsa' || base === 'id_ed25519' || base === 'credentials.json' || base === 'secrets.json') {
-    return true;
-  }
-  return false;
-}
-
 function unquoteGitPath(rawPath) {
   let clean = rawPath.trim();
   if (clean.startsWith('"') && clean.endsWith('"') && clean.length >= 2) {
-    clean = clean.slice(1, -1).replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+    clean = clean.slice(1, -1);
+    const bytes = [];
+    for (let i = 0; i < clean.length; i += 1) {
+      if (clean[i] === '\\' && i + 1 < clean.length) {
+        const next = clean[i + 1];
+        if (/^[0-7]{3}$/.test(clean.slice(i + 1, i + 4))) {
+          bytes.push(Number.parseInt(clean.slice(i + 1, i + 4), 8));
+          i += 3;
+        } else if (next === '\\') {
+          bytes.push(0x5c);
+          i += 1;
+        } else if (next === '"') {
+          bytes.push(0x22);
+          i += 1;
+        } else if (next === 't') {
+          bytes.push(0x09);
+          i += 1;
+        } else if (next === 'n') {
+          bytes.push(0x0a);
+          i += 1;
+        } else if (next === 'r') {
+          bytes.push(0x0d);
+          i += 1;
+        } else if (next === 'b') {
+          bytes.push(0x08);
+          i += 1;
+        } else if (next === 'f') {
+          bytes.push(0x0c);
+          i += 1;
+        } else if (next === 'a') {
+          bytes.push(0x07);
+          i += 1;
+        } else if (next === 'v') {
+          bytes.push(0x0b);
+          i += 1;
+        } else {
+          bytes.push(...Buffer.from(next, 'utf8'));
+          i += 1;
+        }
+      } else {
+        bytes.push(...Buffer.from(clean[i], 'utf8'));
+      }
+    }
+    return Buffer.from(bytes).toString('utf8');
   }
   return clean;
 }
@@ -257,7 +275,7 @@ export function inspectWorkingTree(cwd) {
     safeFiles: []
   };
 
-  const res = runGit(cwd, ['status', '--porcelain=v1', '-uall'], { trim: false });
+  const res = runGit(cwd, ['-c', 'core.quotepath=false', 'status', '--porcelain=v1', '-uall'], { trim: false });
   if (!res.ok || !res.stdout) {
     return empty;
   }
@@ -441,11 +459,72 @@ export function inspectBranchDivergence(cwd, leftBranch = 'dev', rightBranch = '
 }
 
 /**
+ * Guards write operations against executing directly on protected main/master branches.
+ */
+export function assertSafeBranchForWrite(cwd, actionLabel = 'modificar archivos del repositorio') {
+  const git = inspectGitStatus(cwd);
+  if (git.isRepo && git.hasCommits && (git.currentBranch === 'main' || git.currentBranch === 'master')) {
+    return {
+      ok: false,
+      branch: git.currentBranch,
+      error: `Prohibido ${actionLabel} directamente en la rama protegida "${git.currentBranch}". Cambia a "dev" (git switch dev) o usa una sub-rama.`
+    };
+  }
+  return { ok: true, git };
+}
+
+/**
  * Checks whether a path is ignored by .gitignore / Git exclude rules.
  */
 export function isPathIgnoredByGit(cwd, targetPath = '.env') {
   if (!targetPath || typeof targetPath !== 'string') return false;
   return runGit(cwd, ['check-ignore', '-q', targetPath]).ok;
+}
+
+function patternMatchesDotEnv(pattern) {
+  const norm = pattern.replace(/^\//, '').replace(/^\*\*\//, '');
+  return norm === '.env' || norm === '.env*' || norm === '*.env';
+}
+
+/**
+ * Checks whether `.env` is ignored by the repository's own `.gitignore` or `.git/info/exclude`,
+ * without being fooled by a user's global `~/.gitignore_global`.
+ */
+export function isEnvProtectedInRepoGitignore(cwd) {
+  const files = [path.join(cwd, '.gitignore')];
+  const gitDirRes = runGit(cwd, ['rev-parse', '--git-dir']);
+  if (gitDirRes.ok && gitDirRes.stdout) {
+    const resolvedGitDir = path.isAbsolute(gitDirRes.stdout)
+      ? gitDirRes.stdout
+      : path.join(cwd, gitDirRes.stdout);
+    files.push(path.join(resolvedGitDir, 'info', 'exclude'));
+  } else {
+    files.push(path.join(cwd, '.git', 'info', 'exclude'));
+  }
+
+  let ignored = false;
+  for (const file of files) {
+    if (!fs.existsSync(file)) continue;
+    let content = '';
+    try {
+      content = fs.readFileSync(file, 'utf8');
+    } catch {
+      continue;
+    }
+    for (const rawLine of content.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('#')) continue;
+      if (line.startsWith('!')) {
+        if (patternMatchesDotEnv(line.slice(1).trim())) {
+          ignored = false;
+        }
+      } else if (patternMatchesDotEnv(line)) {
+        ignored = true;
+      }
+    }
+  }
+
+  return ignored;
 }
 
 /**

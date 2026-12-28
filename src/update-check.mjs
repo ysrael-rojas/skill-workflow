@@ -9,23 +9,9 @@ import {
   resolveRepoSlug
 } from './constants.mjs';
 
-export function compareSemver(a, b) {
-  const parse = (v) =>
-    String(v || '0.0.0')
-      .replace(/^v/i, '')
-      .split('-')[0]
-      .split('.')
-      .map((n) => Number.parseInt(n, 10) || 0);
+import { compareSemver } from './semver.mjs';
 
-  const pa = parse(a);
-  const pb = parse(b);
-  for (let i = 0; i < 3; i += 1) {
-    const diff = (pa[i] || 0) - (pb[i] || 0);
-    if (diff > 0) return 1;
-    if (diff < 0) return -1;
-  }
-  return 0;
-}
+export { compareSemver };
 
 export function isPlaceholderRepo(repo) {
   return !repo || repo.includes(PLACEHOLDER_OWNER) || !repo.includes('/');

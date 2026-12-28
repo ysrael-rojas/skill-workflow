@@ -258,7 +258,7 @@ export function buildCommitSection({ git, workingTree, shell, overrides = {} }) 
       );
       if (workingTree.safeFiles.length > 0) {
         const safeArgs = workingTree.safeFiles.map((f) => quotePathArg(f, shell)).join(' ');
-        commands.push(`git add ${safeArgs}`);
+        commands.push(`git add -- ${safeArgs}`);
       }
     } else if (workingTree.files.length > 0) {
       commands.push('git add .');
@@ -294,7 +294,7 @@ export function buildCommitSection({ git, workingTree, shell, overrides = {} }) 
           `Archivos sensibles detectados (excluidos): ${workingTree.sensitiveFiles.join(', ')}`
         );
         if (workingTree.safeFiles.length > 0) {
-          commands.push(`git add ${workingTree.safeFiles.map((f) => quotePathArg(f, shell)).join(' ')}`);
+          commands.push(`git add -- ${workingTree.safeFiles.map((f) => quotePathArg(f, shell)).join(' ')}`);
         }
       } else {
         commands.push('git add .');
@@ -337,7 +337,7 @@ export function buildCommitSection({ git, workingTree, shell, overrides = {} }) 
     );
     if (workingTree.safeFiles.length > 0) {
       const safeArgs = workingTree.safeFiles.map((f) => quotePathArg(f, shell)).join(' ');
-      commands.push(`git add ${safeArgs}`);
+      commands.push(`git add -- ${safeArgs}`);
     } else {
       notes.push('Solo hay archivos sensibles sin trackear; revísalos antes de añadir nada a Git.');
       return {
@@ -353,7 +353,7 @@ export function buildCommitSection({ git, workingTree, shell, overrides = {} }) 
     notes.push(`Todos los cambios (${workingTree.staged.length}) ya están en staging en la rama "${branch}".`);
   } else if (workingTree.files.length <= 4) {
     const fileArgs = workingTree.safeFiles.map((f) => quotePathArg(f, shell)).join(' ');
-    commands.push(`git add ${fileArgs}`);
+    commands.push(`git add -- ${fileArgs}`);
   } else {
     commands.push('git add .');
   }
@@ -495,12 +495,32 @@ function formatPrBody({ head, base, commits, changedFiles, verificationCmds, isH
   ].join('\n');
 }
 
+function pickHeredocDelimiter(body, base = 'EOF_SWF') {
+  const lines = String(body ?? '').split(/\r?\n/);
+  if (!lines.includes(base)) {
+    return base;
+  }
+  let idx = 1;
+  while (lines.includes(`${base}_${idx}`)) {
+    idx += 1;
+  }
+  return `${base}_${idx}`;
+}
+
+function encodeBranchForCompareUrl(branch) {
+  return String(branch ?? '')
+    .split('/')
+    .map((segment) => encodeURIComponent(segment))
+    .join('/');
+}
+
 function buildGhCommand({ base, head, title, body, shell }) {
   if (shell === 'bash') {
+    const delim = pickHeredocDelimiter(body);
     return [
-      `gh pr create --base ${quoteArg(base, 'bash')} --head ${quoteArg(head, 'bash')} --title ${quoteArg(title, 'bash')} --body "$(cat <<'EOF'`,
+      `gh pr create --base ${quoteArg(base, 'bash')} --head ${quoteArg(head, 'bash')} --title ${quoteArg(title, 'bash')} --body "$(cat <<'${delim}'`,
       body,
-      'EOF',
+      delim,
       ')"'
     ].join('\n');
   }
@@ -711,7 +731,7 @@ export function buildPrSection({ cwd, git, workingTree, range, baseBranch, shell
 
   const slug = parseGitHubRepoSlug(git.originUrl);
   const webUrl = slug
-    ? `https://github.com/${slug}/compare/${encodeURIComponent(baseBranch)}...${encodeURIComponent(head)}?expand=1`
+    ? `https://github.com/${slug}/compare/${encodeBranchForCompareUrl(baseBranch)}...${encodeBranchForCompareUrl(head)}?expand=1`
     : null;
 
   const consoleCommand = buildGhCommand({

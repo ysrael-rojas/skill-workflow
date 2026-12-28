@@ -1,12 +1,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { PACKAGE_VERSION, WIKI_REPO_DIR, resolveRepoSlug } from '../constants.mjs';
+import { assertSafeBranchForWrite } from '../git.mjs';
+import { readJsonState, writeJsonAtomic } from '../json-store.mjs';
 import {
   normalizeLf,
   readContractContent,
   readTemplate
 } from '../templates.mjs';
-import { readJsonIfExists } from '../update-check.mjs';
+import {
+  createGuideTheme,
+  renderHeader,
+  renderNextStep,
+  renderStatusLine,
+  shouldUseColor
+} from '../ui.mjs';
 
 function writeManaged(filePath, content, dryRun, executable = false) {
   const existed = fs.existsSync(filePath);
@@ -22,16 +30,62 @@ function writeManaged(filePath, content, dryRun, executable = false) {
 
 export async function runUpdate(flags = {}, cwd = process.cwd()) {
   const dryRun = Boolean(flags['dry-run']);
+  const jsonOutput = Boolean(flags.json);
+  const theme = createGuideTheme(shouldUseColor(flags));
+
+  const fail = (message, extra = {}) => {
+    if (jsonOutput) {
+      console.log(JSON.stringify({ ok: false, error: message, ...extra }, null, 2));
+    } else {
+      console.error(message);
+    }
+    return 1;
+  };
+
+  const guard = assertSafeBranchForWrite(cwd, 'actualizar el contrato del proyecto');
+  if (!guard.ok) {
+    return fail(guard.error, { branch: guard.branch });
+  }
+
   const manifestPath = path.join(cwd, '.agents', 'skill-workflow.json');
-  const existingManifest = readJsonIfExists(manifestPath);
+  const manifestState = readJsonState(manifestPath);
+  if (manifestState.status === 'corrupted') {
+    return fail(
+      `El manifiesto ${manifestPath} contiene JSON inválido (${manifestState.error?.message || manifestState.error}). Repáralo antes de ejecutar update.`
+    );
+  }
+  const existingManifest =
+    manifestState.status === 'ok' &&
+    manifestState.data &&
+    typeof manifestState.data === 'object' &&
+    !Array.isArray(manifestState.data)
+      ? manifestState.data
+      : null;
   const hasContractFile = fs.existsSync(path.join(cwd, '.agents', 'rules', 'contract.md'));
 
   if (!existingManifest && !hasContractFile) {
+    if (jsonOutput) {
+      console.log(
+        JSON.stringify(
+          {
+            ok: false,
+            error: 'Este proyecto no tiene archivos locales de skill-workflow (.agents/skill-workflow.json).'
+          },
+          null,
+          2
+        )
+      );
+      return 1;
+    }
     console.log(
-      '[WARN] Este proyecto no tiene archivos locales de skill-workflow (.agents/skill-workflow.json).'
+      renderStatusLine(
+        theme,
+        'WARN',
+        'Este proyecto no tiene archivos locales de skill-workflow (.agents/skill-workflow.json).'
+      )
     );
     console.log(
-      '       Si trabajas solo con la instalación global, actualiza con "install-global". Para inicializar este repo, usa "init".'
+      '       Si trabajas solo con la instalación global, actualiza con "swf install-global". Para inicializar este repo, usa "swf init".'
     );
     return 1;
   }
@@ -77,7 +131,7 @@ export async function runUpdate(flags = {}, cwd = process.cwd()) {
   if (fs.existsSync(prTemplatePath)) {
     const prStatus = writeManaged(
       prTemplatePath,
-      readTemplate(path.join('github', 'PULL_REQUEST_TEMPLATE.md')),
+      normalizeLf(readTemplate(path.join('github', 'PULL_REQUEST_TEMPLATE.md'))),
       dryRun
     );
     actions.push(`.github/PULL_REQUEST_TEMPLATE.md (${prStatus})`);
@@ -87,7 +141,7 @@ export async function runUpdate(flags = {}, cwd = process.cwd()) {
   if (fs.existsSync(wfPath)) {
     const wfStatus = writeManaged(
       wfPath,
-      readTemplate(path.join('github', 'workflows', 'protect-main-source.yml')),
+      normalizeLf(readTemplate(path.join('github', 'workflows', 'protect-main-source.yml'))),
       dryRun
     );
     actions.push(`.github/workflows/protect-main-source.yml (${wfStatus})`);
@@ -100,25 +154,52 @@ export async function runUpdate(flags = {}, cwd = process.cwd()) {
     repo,
     updatedAt: new Date().toISOString()
   };
-  writeManaged(
-    manifestPath,
-    JSON.stringify(nextManifest, null, 2) + '\n',
-    dryRun
-  );
+  if (!dryRun) {
+    writeJsonAtomic(manifestPath, nextManifest);
+  }
   actions.push(`.agents/skill-workflow.json (v${prevVersion} -> v${PACKAGE_VERSION})`);
 
-  console.log(
-    dryRun
-      ? `[dry-run] Actualización simulada del contrato (v${prevVersion} -> v${PACKAGE_VERSION}):`
-      : `Contrato actualizado en el proyecto (v${prevVersion} -> v${PACKAGE_VERSION}):`
-  );
-  for (const item of actions) {
-    console.log(`  [OK] ${item}`);
-  }
   const preservedList = fs.existsSync(path.join(cwd, WIKI_REPO_DIR))
     ? 'AGENTS.md, docs/registro-cambios.md, docs/wiki/, .env.prod.example y .github/workflows/ci.yml.'
     : 'AGENTS.md, docs/registro-cambios.md, .env.prod.example y .github/workflows/ci.yml.';
-  console.log(`  [SAFE] Preservados sin cambios: ${preservedList}`);
+
+  if (jsonOutput) {
+    console.log(
+      JSON.stringify(
+        {
+          ok: true,
+          dryRun,
+          fromVersion: prevVersion,
+          toVersion: PACKAGE_VERSION,
+          actions,
+          preserved: preservedList
+        },
+        null,
+        2
+      )
+    );
+    return 0;
+  }
+
+  console.log(
+    renderHeader(
+      theme,
+      dryRun
+        ? `[dry-run] Actualización simulada del contrato (v${prevVersion} -> v${PACKAGE_VERSION}):`
+        : `Contrato actualizado en el proyecto (v${prevVersion} -> v${PACKAGE_VERSION}):`
+    )
+  );
+  for (const item of actions) {
+    console.log(`  ${renderStatusLine(theme, 'OK', item)}`);
+  }
+  console.log(`  ${renderStatusLine(theme, 'SAFE', `Preservados sin cambios: ${preservedList}`)}`);
+  console.log('');
+  console.log(
+    renderNextStep(theme, 'Verifica el estado del repositorio y prepara commit en dev.', [
+      'swf doctor',
+      'swf status'
+    ])
+  );
 
   return 0;
 }
