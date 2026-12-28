@@ -31,6 +31,19 @@ export const FETCH_TIMEOUT_MS = 2000;
 export const BLOCK_START_PREFIX = '<!-- skill-workflow:start';
 export const BLOCK_END_MARKER = '<!-- skill-workflow:end -->';
 
+export const WIKI_MAX_LINES = 40;
+export const WIKI_MAX_BYTES = 2560;
+export const WIKI_REPO_DIR = 'docs/wiki';
+export const WIKI_BLOCK_START = '<!-- skill-workflow:wiki:start -->';
+export const WIKI_BLOCK_END = '<!-- skill-workflow:wiki:end -->';
+export const WIKI_TEMPLATE_FILES = [
+  'index.md.tmpl',
+  'architecture.md.tmpl',
+  'decisions/README.md.tmpl',
+  'gotchas.md.tmpl',
+  'log.md.tmpl'
+];
+
 export function resolveHomeDir(customHome) {
   if (customHome && typeof customHome === 'string') {
     return path.resolve(customHome);
@@ -68,10 +81,18 @@ export function getGlobalPaths(homeDir) {
     claudeDir: path.join(home, '.claude'),
     claudeMd: path.join(home, '.claude', 'CLAUDE.md'),
     geminiSkillDir: path.join(home, '.gemini', 'config', 'skills', 'skill-workflow'),
+    geminiWikiSkillDir: path.join(home, '.gemini', 'config', 'skills', 'llm-wiki'),
     globalSkillDir: path.join(home, '.agents', 'skills', 'skill-workflow'),
+    globalWikiSkillDir: path.join(home, '.agents', 'skills', 'llm-wiki'),
+    claudeSkillsDir: path.join(home, '.claude', 'skills'),
+    claudeSkillDir: path.join(home, '.claude', 'skills', 'skill-workflow'),
+    claudeWikiSkillDir: path.join(home, '.claude', 'skills', 'llm-wiki'),
+    claudeSettingsJson: path.join(home, '.claude', 'settings.json'),
     stateDir: path.join(home, '.skill-workflow'),
     metaJson: path.join(home, '.skill-workflow', 'meta.json'),
     updateCacheJson: path.join(home, '.skill-workflow', 'update-check.json'),
-    sessionStartHook: path.join(home, '.skill-workflow', 'session-start-hook.mjs')
+    sessionStartHook: path.join(home, '.skill-workflow', 'session-start-hook.mjs'),
+    wikisDir: path.join(home, '.skill-workflow', 'wikis'),
+    wikisRegistryJson: path.join(home, '.skill-workflow', 'wikis', 'registry.json')
   };
 }

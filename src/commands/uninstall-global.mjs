@@ -1,6 +1,88 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import { getGlobalPaths } from '../constants.mjs';
 import { removeMarkedBlock } from '../templates.mjs';
+
+function isPlainObject(value) {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function cleanClaudeSettingsHook(settingsPath, { dryRun, removed, skipped, warnings }) {
+  if (!fs.existsSync(settingsPath)) {
+    skipped.push(`${settingsPath} (no existe)`);
+    return;
+  }
+
+  let settings = null;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+    if (isPlainObject(parsed)) {
+      settings = parsed;
+    } else {
+      warnings.push(
+        `No se modificó ${settingsPath} porque su estructura raíz no es un objeto JSON.`
+      );
+      return;
+    }
+  } catch {
+    warnings.push(
+      `No se modificó ${settingsPath} porque contiene JSON inválido. Revisa el archivo manualmente.`
+    );
+    return;
+  }
+
+  if (!isPlainObject(settings.hooks) || !Array.isArray(settings.hooks.SessionStart)) {
+    skipped.push(`${settingsPath} (sin entrada session-start-hook.mjs)`);
+    return;
+  }
+
+  let changed = false;
+  const nextSessionStart = [];
+  for (const entry of settings.hooks.SessionStart) {
+    if (!isPlainObject(entry)) {
+      nextSessionStart.push(entry);
+      continue;
+    }
+    if (Array.isArray(entry.hooks)) {
+      const keptHooks = entry.hooks.filter((h) => {
+        const match =
+          isPlainObject(h) &&
+          typeof h.command === 'string' &&
+          h.command.includes('session-start-hook.mjs');
+        if (match) changed = true;
+        return !match;
+      });
+      if (keptHooks.length > 0) {
+        nextSessionStart.push({ ...entry, hooks: keptHooks });
+      }
+      continue;
+    }
+    if (typeof entry.command === 'string' && entry.command.includes('session-start-hook.mjs')) {
+      changed = true;
+      continue;
+    }
+    nextSessionStart.push(entry);
+  }
+
+  if (!changed) {
+    skipped.push(`${settingsPath} (sin entrada session-start-hook.mjs)`);
+    return;
+  }
+
+  if (nextSessionStart.length > 0) {
+    settings.hooks.SessionStart = nextSessionStart;
+  } else {
+    delete settings.hooks.SessionStart;
+    if (Object.keys(settings.hooks).length === 0) {
+      delete settings.hooks;
+    }
+  }
+
+  if (!dryRun) {
+    fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n', 'utf8');
+  }
+  removed.push(`${settingsPath} (entrada SessionStart de skill-workflow eliminada)`);
+}
 
 function cleanMarkedFile(filePath, label, { dryRun, removed, skipped }) {
   if (!fs.existsSync(filePath)) {
@@ -37,6 +119,7 @@ export async function runUninstallGlobal(flags = {}) {
 
   const removed = [];
   const skipped = [];
+  const preserved = [];
   const warnings = [];
 
   // 1. Bloque Capa A en ~/.gemini/config/AGENTS.md
@@ -90,11 +173,22 @@ export async function runUninstallGlobal(flags = {}) {
     }
   }
 
-  // 4. Skills globales y directorio de estado ~/.skill-workflow/
+  // 3b. Entrada SessionStart de skill-workflow en ~/.claude/settings.json
+  cleanClaudeSettingsHook(paths.claudeSettingsJson, {
+    dryRun,
+    removed,
+    skipped,
+    warnings
+  });
+
+  // 4. Skills globales (skill-workflow y llm-wiki)
   const dirs = [
     paths.geminiSkillDir,
     paths.globalSkillDir,
-    paths.stateDir
+    paths.geminiWikiSkillDir,
+    paths.globalWikiSkillDir,
+    paths.claudeSkillDir,
+    paths.claudeWikiSkillDir
   ];
 
   for (const dir of dirs) {
@@ -108,6 +202,42 @@ export async function runUninstallGlobal(flags = {}) {
     }
   }
 
+  // 5. Archivos runtime gestionados dentro de ~/.skill-workflow/
+  //    JAMÁS borrar ~/.skill-workflow/wikis/
+  const runtimeFiles = [
+    paths.metaJson,
+    paths.updateCacheJson,
+    paths.sessionStartHook
+  ];
+  const runtimeNames = new Set(runtimeFiles.map((f) => path.basename(f)));
+
+  for (const filePath of runtimeFiles) {
+    if (fs.existsSync(filePath)) {
+      if (!dryRun) {
+        fs.unlinkSync(filePath);
+      }
+      removed.push(filePath);
+    } else {
+      skipped.push(`${filePath} (no existe)`);
+    }
+  }
+
+  if (fs.existsSync(paths.wikisDir)) {
+    preserved.push(paths.wikisDir);
+  }
+
+  if (fs.existsSync(paths.stateDir)) {
+    const remaining = dryRun
+      ? fs.readdirSync(paths.stateDir).filter((name) => !runtimeNames.has(name))
+      : fs.readdirSync(paths.stateDir);
+    if (remaining.length === 0) {
+      if (!dryRun) {
+        fs.rmdirSync(paths.stateDir);
+      }
+      removed.push(paths.stateDir);
+    }
+  }
+
   if (jsonOutput) {
     console.log(
       JSON.stringify(
@@ -116,6 +246,7 @@ export async function runUninstallGlobal(flags = {}) {
           dryRun,
           removed,
           skipped,
+          preserved,
           warnings
         },
         null,
@@ -132,6 +263,9 @@ export async function runUninstallGlobal(flags = {}) {
   );
   for (const item of removed) {
     console.log(`  [OK] Eliminado: ${item}`);
+  }
+  for (const item of preserved) {
+    console.log(`  [SAFE] Preservado: ${item}`);
   }
   for (const item of skipped) {
     console.log(`  [SKIP] ${item}`);

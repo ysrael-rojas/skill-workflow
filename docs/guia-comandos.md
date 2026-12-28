@@ -10,10 +10,11 @@ Esta guía reúne todos los comandos del CLI, sus subcomandos y recetas práctic
 
 | Comando | Descripción | Opciones principales |
 |---|---|---|
-| `swf install-global` | Instala Capa A global (`always_on`), la Skill global y el hook `SessionStart`. | `--repo <owner/repo>`, `--with-claude`, `--no-hook`, `--home <dir>`, `--dry-run` |
-| `swf uninstall-global` | Revierte de forma segura la instalación global preservando reglas y hooks propios del usuario. | `--home <dir>`, `--dry-run`, `--json` |
-| `swf init` | Inicializa el contrato en el repo actual (`dev`, `AGENTS.md`, `docs/registro-cambios.md`, `.githooks/`). | `--init-git`, `--force`, `--with-claude`, `--with-github`, `--with-env`, `--with-guide`, `--no-hooks`, `--repo <owner/repo>`, `--dry-run` |
-| `swf update` | Actualiza Capa A local y hooks gestionados sin tocar `AGENTS.md`, `docs/registro-cambios.md`, `.env.prod.example`, `ci.yml` ni `gitGuide`. | `--repo <owner/repo>`, `--dry-run` |
+| `swf install-global` | Instala Capa A global (`always_on`), la Skill global y el hook `SessionStart`. | `--repo <owner/repo>`, `--with-claude`, `--with-wiki`, `--no-wiki`, `--no-hook`, `--home <dir>`, `--dry-run` |
+| `swf uninstall-global` | Revierte de forma segura la instalación global preservando reglas, hooks propios del usuario y `~/.skill-workflow/wikis/`. | `--home <dir>`, `--dry-run`, `--json` |
+| `swf init` | Inicializa el contrato en el repo actual (`dev`, `AGENTS.md`, `docs/registro-cambios.md`, `.githooks/`). | `--init-git`, `--force`, `--with-claude`, `--with-github`, `--with-env`, `--with-guide`, `--with-wiki`, `--no-wiki`, `--wiki-mode <repo\|external>`, `--no-hooks`, `--repo <owner/repo>`, `--dry-run` |
+| `swf update` | Actualiza Capa A local y hooks gestionados sin tocar `AGENTS.md`, `docs/registro-cambios.md`, `docs/wiki/`, `.env.prod.example`, `ci.yml` ni `gitGuide`. | `--repo <owner/repo>`, `--dry-run` |
+| `swf wiki [subcmd]` | Gestiona la memoria persistente opcional LLM Wiki (`init`, `status`, `context`, `lint`, `on`, `off`, `review`). | `--mode <repo\|external>`, `--type <tipo>`, `--all`, `--force`, `--dry-run`, `--home <dir>`, `--color`, `--no-color`, `--json` |
 | `swf commands` | Hoja de referencia rápida agrupada por escenario (alias: `list`, `cheat`). | `--color`, `--no-color`, `--json` |
 | `swf status` | Resumen ejecutivo en 1 pantalla: rama, sync `dev`/`main`, cambios, seguridad y siguiente paso. | `--color`, `--no-color`, `--json`, `--home <dir>` |
 | `swf log` | Registra un micro-cambio en `docs/registro-cambios.md` autodetectando fecha, rama y archivos (bloquea en `main`/`master` sin `--ref`). | `--asked <texto>`, `--done <texto>`, `--files <a,b>`, `--ref <rama>`, `--date <YYYY-MM-DD HH:mm>`, `--dry-run`, `--json` |
@@ -66,7 +67,25 @@ Por defecto, el modo automático en el proyecto viene **apagado** (`"gitGuide": 
 
 ---
 
-## 3. Recetas rápidas por escenario
+## 3. Guía de `swf wiki` (Memoria persistente opcional LLM Wiki)
+
+La LLM Wiki es **opt-in**: no crea archivos ni inyecta tokens hasta que la activas. Soporta modo **`repo`** (`docs/wiki/`, versionado y con *trust* local en `registry.json`) y modo **`external`** (`~/.skill-workflow/wikis/<slug>/`, privado sin tocar repos ajenos).
+
+| Subcomando | Qué hace |
+|---|---|
+| `swf wiki init` | Inicializa las 5 piezas (`index.md`, `architecture.md`, `decisions/README.md`, `gotchas.md`, `log.md`). En TTY pregunta si deseas activarla y el modo; en scripts usa `--mode repo\|external`. En modo `repo` bloquea si estás en `main`/`master` con commits. |
+| `swf wiki status` | Muestra estado, modo, ruta, cantidad de páginas, tamaño de `index.md`, si está `unseeded` y si la skill global `llm-wiki` está instalada. |
+| `swf wiki context` | Imprime el extracto compacto de `index.md` (`<= 40` líneas / `2.5 KB`, marcado como no confiable) para hosts sin hook `SessionStart`. |
+| `swf wiki lint` | Audita links rotos, páginas huérfanas, exceso de líneas/bytes en `index.md`, `sources` desactualizados, esquema de `gotchas.md` y posibles secretos/URIs con credenciales. |
+| `swf wiki on` | Activa la wiki del proyecto (y registra *trust* local en modo `repo`). |
+| `swf wiki off` | Desactiva la wiki del proyecto sin borrar sus archivos. |
+| `swf wiki review` | Lista entradas abiertas de `gotchas.md` (`--type gotcha\|contradiction\|friction`, `--all` para incluir resueltas/promovidas). |
+
+> **Flags clave:** `--mode <repo|external>` (en `init`), `--type <tipo>` y `--all` (en `review`), `--force`, `--dry-run`, `--home <dir>`, `--color`, `--no-color`, `--json`.
+
+---
+
+## 4. Recetas rápidas por escenario
 
 ### A. Empezar un proyecto nuevo desde cero
 ```bash

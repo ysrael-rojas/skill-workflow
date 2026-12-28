@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { PACKAGE_VERSION, resolveRepoSlug } from '../constants.mjs';
+import { PACKAGE_VERSION, WIKI_REPO_DIR, resolveRepoSlug } from '../constants.mjs';
 import {
   normalizeLf,
   readContractContent,
@@ -115,7 +115,10 @@ export async function runUpdate(flags = {}, cwd = process.cwd()) {
   for (const item of actions) {
     console.log(`  [OK] ${item}`);
   }
-  console.log('  [SAFE] Preservados sin cambios: AGENTS.md, docs/registro-cambios.md, .env.prod.example y .github/workflows/ci.yml.');
+  const preservedList = fs.existsSync(path.join(cwd, WIKI_REPO_DIR))
+    ? 'AGENTS.md, docs/registro-cambios.md, docs/wiki/, .env.prod.example y .github/workflows/ci.yml.'
+    : 'AGENTS.md, docs/registro-cambios.md, .env.prod.example y .github/workflows/ci.yml.';
+  console.log(`  [SAFE] Preservados sin cambios: ${preservedList}`);
 
   return 0;
 }

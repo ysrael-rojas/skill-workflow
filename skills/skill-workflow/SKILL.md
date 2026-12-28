@@ -4,7 +4,7 @@ description: "Trigger: skill-workflow, inicializar contrato, dev vs main, triage
 license: MIT
 metadata:
   author: "ysrael-rojas"
-  version: "1.5.0"
+  version: "1.6.0"
 ---
 
 ## Activation Contract
@@ -24,6 +24,7 @@ Do not activate when the user explicitly overrides the branch policy for an exte
 - If a newer `skill-workflow` version is detected, notify the user and ask before running `update` or `install-global`.
 - Classify every edit before touching files: if uncertain between micro-change and significant change, treat it as significant and get plan approval first.
 - Never run seeds or destructive resets against production databases, and never commit real `.env` secrets.
+- When running `swf install-global` or `swf init`, ask the user in chat about optional LLM Wiki first and always pass `--with-wiki` or `--no-wiki` explicitly (never block waiting on an interactive CLI prompt).
 
 ## Decision Gates
 
@@ -36,6 +37,7 @@ Do not activate when the user explicitly overrides the branch policy for an exte
 | Micro-change (1–2 files, no DB/contract/deps/CI/auth impact) | Edit on `dev`, run minimal check, log in `docs/registro-cambios.md` without commit SHA |
 | Significant change (logic, DB, API, deps, CI/CD, env, >2 files, or doubt) | Read-only research -> questions -> written plan -> explicit approval -> implement on `dev` -> full verify |
 | Project has `gitGuide: true` in `.agents/skill-workflow.json` | Include recommended commit message, branch commands, and PR title/body (`gh` + GitHub Web) or suggest `swf guide` without auto-committing/pushing |
+| Project enables optional LLM Wiki (`docs/wiki/` or external) | Use `swf wiki` (`status`, `context`, `lint`, `review`) and delegate compilation rules to the `llm-wiki` skill |
 | Release `dev -> main` or emergency `hotfix/*` | Follow `references/release-checklist.md` |
 
 ## Execution Steps

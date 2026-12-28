@@ -20,6 +20,7 @@ import { runRelease } from '../src/commands/release.mjs';
 import { runStatus } from '../src/commands/status.mjs';
 import { runUninstallGlobal } from '../src/commands/uninstall-global.mjs';
 import { runUpdate } from '../src/commands/update.mjs';
+import { runWiki } from '../src/commands/wiki.mjs';
 
 function parseArgs(argv) {
   const positionals = [];
@@ -186,6 +187,9 @@ async function main() {
       break;
     case 'log':
       exitCode = await runLog(flags, process.cwd());
+      break;
+    case 'wiki':
+      exitCode = await runWiki(subcommand, flags, process.cwd());
       break;
     default:
       printUnknownCommand(command);
