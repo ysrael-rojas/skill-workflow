@@ -1,7 +1,7 @@
 # `skill-workflow` — Contrato Universal de Desarrollo de Software
 
 [![CI](https://github.com/ysrael-rojas/skill-workflow/actions/workflows/ci.yml/badge.svg)](https://github.com/ysrael-rojas/skill-workflow/actions/workflows/ci.yml)
-![Versión](https://img.shields.io/badge/version-v1.5.0-blue)
+![Versión](https://img.shields.io/badge/version-v1.6.0-blue)
 ![Node](https://img.shields.io/badge/node-%3E%3D18-brightgreen)
 ![Zero deps](https://img.shields.io/badge/dependencies-0-success)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
@@ -21,6 +21,7 @@ swf commands                                 # Referencia rápida en terminal (a
 swf status                                   # Resumen ejecutivo en 1 pantalla y siguiente paso
 swf install-global                           # Instalación global única (Capa A + Skill + hook)
 swf init                                     # Inicializa dev, AGENTS.md, changelog y .githooks/
+swf wiki status                              # Estado de la memoria persistente opcional (LLM Wiki)
 swf guide                                    # Comandos sugeridos de commit, push y PR
 swf log --asked "..." --done "..."           # Registra un micro-cambio en docs/registro-cambios.md
 swf doctor                                   # Audita el repo y sugiere comandos para corregir avisos
@@ -121,7 +122,7 @@ npx --yes github:ysrael-rojas/skill-workflow#main init
 - `docs/registro-cambios.md` → tabla auditable para micro-cambios.
 - `.githooks/pre-commit` y `.githooks/pre-push` → bloquean commits directos y `force-push` sobre `main` (si ya usas Husky, avisa sin romperlo).
 - `.env.prod.example` → generado **solo** si el proyecto usa base de datos/persistencia (o si pasas `--with-env`).
-- *(Opcionales con flags)* `CLAUDE.md` (`--with-claude`), plantilla de PR, GitHub Action protector de `main` y `.github/workflows/ci.yml` adaptado al stack (`--with-github`).
+- *(Opcionales con flags)* `CLAUDE.md` (`--with-claude`), plantilla de PR, GitHub Action protector de `main` y `.github/workflows/ci.yml` adaptado al stack (`--with-github`), y memoria persistente LLM Wiki (`--with-wiki --wiki-mode repo|external`).
 
 ---
 
@@ -227,10 +228,11 @@ skill-workflow <comando> [opciones]   # o su alias corto: swf
 
 | Comando | Descripción | Opciones principales |
 |---|---|---|
-| `install-global` | Instala Capa A global (`always_on`), Skill global y hook `SessionStart`. | `--repo <owner/repo>`, `--with-claude`, `--no-hook`, `--home <dir>`, `--dry-run` |
-| `uninstall-global` | Revierte limpiamente el bloque marcado en `AGENTS.md`/`CLAUDE.md`, `hooks.json`, skills y `~/.skill-workflow/`. | `--home <dir>`, `--dry-run`, `--json` |
-| `init` | Inicializa el proyecto actual (`dev`, `AGENTS.md`, `docs/registro-cambios.md`, `.githooks/`, chequeo Git/GitHub). | `--init-git`, `--force`, `--with-claude`, `--with-github`, `--with-env`, `--with-guide`, `--no-hooks`, `--repo <owner/repo>`, `--dry-run` |
-| `update` | Actualiza Capa A local y hooks gestionados (incluye candado anti-secretos) sin pisar tu perfil, tu changelog ni tu preferencia `gitGuide`. | `--repo <owner/repo>`, `--dry-run` |
+| `install-global` | Instala Capa A global (`always_on`), Skill global y hook `SessionStart`. | `--repo <owner/repo>`, `--with-claude`, `--with-wiki`, `--no-wiki`, `--no-hook`, `--home <dir>`, `--dry-run` |
+| `uninstall-global` | Revierte limpiamente el bloque marcado en `AGENTS.md`/`CLAUDE.md`, `hooks.json`, skills y runtime de `~/.skill-workflow/` (preserva `wikis/`). | `--home <dir>`, `--dry-run`, `--json` |
+| `init` | Inicializa el proyecto actual (`dev`, `AGENTS.md`, `docs/registro-cambios.md`, `.githooks/`, chequeo Git/GitHub). | `--init-git`, `--force`, `--with-claude`, `--with-github`, `--with-env`, `--with-guide`, `--with-wiki`, `--no-wiki`, `--wiki-mode <repo\|external>`, `--no-hooks`, `--repo <owner/repo>`, `--dry-run` |
+| `update` | Actualiza Capa A local y hooks gestionados (incluye candado anti-secretos) sin pisar tu perfil, tu changelog, `docs/wiki/` ni tu preferencia `gitGuide`. | `--repo <owner/repo>`, `--dry-run` |
+| `wiki [subcmd]` | Gestiona la memoria persistente opcional LLM Wiki (`init`, `status`, `context`, `lint`, `on`, `off`, `review`). | `--mode <repo\|external>`, `--type <tipo>`, `--all`, `--force`, `--dry-run`, `--home <dir>`, `--color`, `--no-color`, `--json` |
 | `status` | Resumen ejecutivo de 1 pantalla: rama, sync `dev`/`main`, cambios, seguridad y siguiente paso. | `--color`, `--no-color`, `--json`, `--home <dir>` |
 | `guide [subcmd]` | Muestra ayuda guiada con colores únicos para commit, push y PR (consola `gh` + web GitHub). Subcomandos: `on`, `off`, `status`, `commit`, `push`, `pr`. | `--shell <ps\|bash>`, `--base <rama>`, `--type <tipo>`, `--scope <alcance>`, `--msg <texto>`, `--color`, `--no-color`, `--json` |
 | `log` | Registra un micro-cambio en `docs/registro-cambios.md` autodetectando fecha, rama y archivos (bloquea en `main`/`master` sin `--ref`). | `--asked <texto>`, `--done <texto>`, `--files <a,b>`, `--ref <rama>`, `--date <fecha>`, `--dry-run`, `--json` |
@@ -240,6 +242,18 @@ skill-workflow <comando> [opciones]   # o su alias corto: swf
 | `check-update` | Compara versiones local, global y de GitHub. | `--force-refresh`, `--online`, `--repo <owner/repo>`, `--json` |
 | `help [cmd]` / `--help` | Muestra ayuda general o específica de un comando (`swf <cmd> --help`). | `-h` |
 | `version` / `--version` | Muestra la versión instalada del CLI. | `-v` |
+
+---
+
+### Memoria persistente opcional — LLM Wiki (`swf wiki`)
+
+Basada en el patrón **LLM Wiki**, permite mantener conocimiento estructural del proyecto (`index.md`, `architecture.md`, `decisions/README.md`, `gotchas.md`, `log.md`) sin mezclar micro-cambios (`docs/registro-cambios.md`).
+
+- **Opt-in y cero overhead:** viene **desactivada por defecto** (0 archivos y 0 tokens extra). En terminal interactiva, `swf install-global` y `swf init` preguntan si deseas activarla; en CI o scripts usa `--with-wiki` / `--no-wiki` (y la skill opcional `llm-wiki` se instala solo si aceptas).
+- **Dos modos:**
+  - **`repo` (`docs/wiki/`):** se versiona en Git y se comparte con el equipo en PRs. Para prevenir *prompt injection* en repos clonados, `SessionStart` solo inyecta su `index.md` tras aprobar localmente el proyecto (`swf wiki init` / `swf wiki on`).
+  - **`external` (`~/.skill-workflow/wikis/<slug>/`):** memoria privada registrada en `~/.skill-workflow/wikis/registry.json` sin crear ningún archivo dentro de repos de terceros o clientes.
+- **Seguridad y preservación:** `swf wiki lint` y `.githooks/pre-commit` escanean posibles secretos; `SessionStart` acota el extracto (`<= 40` líneas / `2.5 KB`) y lo marca como referencia no confiable; `swf uninstall-global` **preserva siempre** `~/.skill-workflow/wikis/`.
 
 ---
 

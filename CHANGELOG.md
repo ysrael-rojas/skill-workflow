@@ -4,6 +4,25 @@ Todos los cambios notables de `skill-workflow` se documentan en este archivo.
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
+## [1.6.0] - 2026-12-28
+
+### Añadido
+- **Módulo opcional de memoria persistente LLM Wiki (patrón Karpathy):**
+  - 5 plantillas en `templates/wiki/` (`index.md.tmpl`, `architecture.md.tmpl`, `decisions/README.md.tmpl`, `gotchas.md.tmpl`, `log.md.tmpl`), manteniendo `docs/registro-cambios.md` intacto para micro-cambios.
+  - Opt-in explícito en `swf install-global` (`--with-wiki` / `--no-wiki`) y `swf init` (`--with-wiki` / `--no-wiki` / `--wiki-mode <repo|external>`), con prompts interactivos solo en TTY y sin bloquear en CI/`--json`/PTYs no interactivos.
+  - **Modo híbrido `repo` y `external`:**
+    - `repo`: crea `docs/wiki/` dentro del proyecto, guarda `wiki: { enabled: true, mode: "repo", path: "docs/wiki" }` en `.agents/skill-workflow.json` y añade bloque corto en `AGENTS.md`. Exige *trust* local en `~/.skill-workflow/wikis/registry.json` antes de inyectar contenido de repos clonados.
+    - `external`: crea `~/.skill-workflow/wikis/<slug>/` (slug único con hash SHA-256) y vincula la ruta del proyecto en `~/.skill-workflow/wikis/registry.json` sin crear archivos dentro de repos de terceros o clientes.
+  - **Skill dedicada opcional `skills/llm-wiki/`** (`SKILL.md` + `references/schema.md`), instalada solo cuando el usuario activa la wiki en `install-global` (incluyendo cobertura para Antigravity, `~/.agents/skills/` y `~/.claude/skills/` cuando aplica).
+  - **Protocolo dual en `SessionStart`** (`src/hooks/session-start-hook.mjs`): soporte nativo para Antigravity (`injectSteps`) y Claude Code (`--host claude` / `hookSpecificOutput`), inyectando extracto compacto de `index.md` (`<= 40` líneas / `2560` bytes UTF-8) envuelto como referencia no confiable (`<wiki_index untrusted="true">`).
+  - **Nuevo grupo CLI `swf wiki`** (`init`, `status`, `context`, `lint`, `on`, `off`, `review`) integrado en `swf status`, `swf doctor`, `swf release --check`, `swf commands` y `swf update`.
+  - **Escaneo de secretos reforzado** en `swf wiki lint` y en `templates/githooks/pre-commit` / `.githooks/pre-commit` (URIs con credenciales, `whsec_`, `npm_`, JWTs y `Authorization: Bearer` en `lint`).
+  - **Verificación estática ampliada** en `scripts/check.mjs`: audita `skills/llm-wiki/SKILL.md`, las 5 plantillas de `templates/wiki/` y la ausencia de imports relativos en `src/hooks/session-start-hook.mjs`.
+
+### Cambiado
+- `swf uninstall-global` elimina únicamente los archivos runtime en `~/.skill-workflow/` y las skills globales (incluida `llm-wiki` y la entrada de Claude Code en `~/.claude/settings.json`), **preservando siempre `~/.skill-workflow/wikis/`**.
+- `swf init` hace merge seguro de `.agents/skill-workflow.json` para preservar `gitGuide` y `wiki` existentes en re-ejecuciones; `swf install-global` preserva `wikiEnabled` previo si no se pasan flags explícitos.
+
 ## [1.5.0] - 2026-12-19
 
 ### Añadido

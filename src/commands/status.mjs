@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createGuideTheme, shouldUseColor } from '../colors.mjs';
-import { PACKAGE_VERSION } from '../constants.mjs';
+import { PACKAGE_VERSION, WIKI_REPO_DIR } from '../constants.mjs';
 import {
   inspectBranchDivergence,
   inspectGitStatus,
@@ -9,6 +9,7 @@ import {
   isPathIgnoredByGit
 } from '../git.mjs';
 import { readJsonIfExists } from '../update-check.mjs';
+import { resolveProjectWiki } from '../wiki.mjs';
 
 function resolveNextStep({ git, workingTree, divergence }) {
   if (!git.isRepo) {
@@ -65,6 +66,15 @@ export async function runStatus(flags = {}, cwd = process.cwd()) {
       : { comparable: false, leftRef: null, rightRef: null, leftAhead: 0, rightAhead: 0 };
   const gitignoreProtected = git.isRepo ? isPathIgnoredByGit(cwd, '.env') : false;
   const manifest = readJsonIfExists(path.join(cwd, '.agents', 'skill-workflow.json'));
+  const resolvedWiki = resolveProjectWiki(cwd, flags.home);
+  const wikiSummary = {
+    enabled: Boolean(resolvedWiki.enabled),
+    mode: resolvedWiki.mode,
+    path: resolvedWiki.mode === 'repo'
+      ? resolvedWiki.relPath || WIKI_REPO_DIR
+      : resolvedWiki.wikiDir,
+    unseeded: Boolean(resolvedWiki.unseeded)
+  };
   const hooksActive =
     git.isRepo &&
     git.hooksPath === '.githooks' &&
@@ -86,6 +96,7 @@ export async function runStatus(flags = {}, cwd = process.cwd()) {
       untracked: workingTree.untracked.length,
       sensitiveFiles: workingTree.sensitiveFiles
     },
+    wiki: wikiSummary,
     nextStep
   };
 
@@ -139,11 +150,26 @@ export async function runStatus(flags = {}, cwd = process.cwd()) {
     `  Sync dev/main:   ${syncText}`,
     `  Cambios:         ${changesText}`,
     `  Seguridad:       ${securityParts.join(' | ')}`,
-    `  Contrato:        ${contractText}`,
+    `  Contrato:        ${contractText}`
+  ];
+
+  if (wikiSummary.enabled || wikiSummary.mode) {
+    const wikiState = wikiSummary.enabled
+      ? wikiSummary.unseeded
+        ? theme.cmdAlt('activa (unseeded)')
+        : theme.ok('activa')
+      : theme.dim('desactivada');
+    const wikiDetail = wikiSummary.mode
+      ? ` (${wikiSummary.mode}: ${wikiSummary.path || 'N/A'})`
+      : '';
+    lines.push(`  Wiki:            ${wikiState}${wikiDetail}`);
+  }
+
+  lines.push(
     '',
     `${theme.border('├─')} ${theme.badge('[SIGUIENTE PASO]')}`,
     `  ${theme.dim(nextStep.reason)}`
-  ];
+  );
 
   if (nextStep.command) {
     lines.push(`  ${theme.cmd(nextStep.command)}`);

@@ -19,6 +19,14 @@ const REQUIRED_AGENTS_PLACEHOLDERS = [
   '{{SEED_GUARD}}'
 ];
 
+const REQUIRED_WIKI_TEMPLATES = [
+  'index.md.tmpl',
+  'architecture.md.tmpl',
+  'decisions/README.md.tmpl',
+  'gotchas.md.tmpl',
+  'log.md.tmpl'
+];
+
 const errors = [];
 const ok = [];
 
@@ -184,6 +192,61 @@ if (missingPlaceholders.length === 0) {
   pass(`Plantilla templates/AGENTS.md.tmpl contiene los ${REQUIRED_AGENTS_PLACEHOLDERS.length} placeholders requeridos.`);
 } else {
   fail(`Faltan placeholders en templates/AGENTS.md.tmpl: ${missingPlaceholders.join(', ')}`);
+}
+
+// 7. Auditoría de skills/llm-wiki/SKILL.md
+const wikiSkillPath = path.join(ROOT, 'skills', 'llm-wiki', 'SKILL.md');
+if (!fs.existsSync(wikiSkillPath)) {
+  fail('Falta skills/llm-wiki/SKILL.md.');
+} else {
+  const wikiSkillMd = fs.readFileSync(wikiSkillPath, 'utf8');
+  const wikiVerMatch = wikiSkillMd.match(/^\s*version:\s*"?([^"\r\n]+)"?\s*$/m);
+  const wikiVersion = wikiVerMatch ? wikiVerMatch[1].trim() : null;
+  const wikiDescMatch = wikiSkillMd.match(/^description:\s*"(.+)"$/m);
+  const wikiDescOk =
+    Boolean(wikiDescMatch) &&
+    wikiDescMatch[1].startsWith('Trigger:') &&
+    wikiDescMatch[1].length <= 250;
+
+  if (wikiVersion === pkg.version && wikiDescOk) {
+    pass(`Skill skills/llm-wiki/SKILL.md válida y sincronizada (v${pkg.version}).`);
+  } else {
+    if (wikiVersion !== pkg.version) {
+      fail(`skills/llm-wiki/SKILL.md metadata.version (${wikiVersion}) != package.json (${pkg.version})`);
+    }
+    if (!wikiDescMatch) {
+      fail('skills/llm-wiki/SKILL.md description debe ser una sola línea entre comillas.');
+    } else if (!wikiDescMatch[1].startsWith('Trigger:')) {
+      fail('skills/llm-wiki/SKILL.md description debe comenzar con "Trigger:".');
+    } else if (wikiDescMatch[1].length > 250) {
+      fail(`skills/llm-wiki/SKILL.md description excede 250 caracteres (${wikiDescMatch[1].length}).`);
+    }
+  }
+}
+
+// 8. Plantillas requeridas en templates/wiki/
+const missingWikiTemplates = REQUIRED_WIKI_TEMPLATES.filter(
+  (relTmpl) => !fs.existsSync(path.join(ROOT, 'templates', 'wiki', relTmpl))
+);
+if (missingWikiTemplates.length === 0) {
+  pass(`Las ${REQUIRED_WIKI_TEMPLATES.length} plantillas de templates/wiki/ existen.`);
+} else {
+  fail(`Faltan plantillas en templates/wiki/: ${missingWikiTemplates.join(', ')}`);
+}
+
+// 9. Hook autocontenido sin imports relativos (src/hooks/session-start-hook.mjs)
+const sessionHookPath = path.join(ROOT, 'src', 'hooks', 'session-start-hook.mjs');
+if (!fs.existsSync(sessionHookPath)) {
+  fail('Falta src/hooks/session-start-hook.mjs.');
+} else {
+  const hookSource = normalizeLf(fs.readFileSync(sessionHookPath, 'utf8'));
+  const hasRelativeStatic = /^\s*(?:import|export)\b[^'"\n]*['"]\.\.?\//m.test(hookSource);
+  const hasRelativeDynamic = /\bimport\s*\(\s*['"]\.\.?\//.test(hookSource);
+  if (!hasRelativeStatic && !hasRelativeDynamic) {
+    pass('Hook src/hooks/session-start-hook.mjs sin imports relativos.');
+  } else {
+    fail('src/hooks/session-start-hook.mjs no debe contener imports relativos (./ o ../).');
+  }
 }
 
 console.log('Verificación estática skill-workflow (npm run check):');

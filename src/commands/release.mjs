@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createGuideTheme, shouldUseColor } from '../colors.mjs';
+import { WIKI_TEMPLATE_FILES } from '../constants.mjs';
 import {
   checkGitHubBranchProtection,
   inspectBranchDivergence,
@@ -13,6 +14,7 @@ import {
 } from '../git.mjs';
 import { normalizeLf } from '../templates.mjs';
 import { checkForUpdates, readJsonIfExists } from '../update-check.mjs';
+import { lintProjectWiki, resolveProjectWiki } from '../wiki.mjs';
 
 function deduplicate(items) {
   const seen = new Set();
@@ -87,6 +89,26 @@ function checkSkillWorkflowRepoParity(cwd, pkg) {
     }
   } else {
     issues.push('Falta CHANGELOG.md');
+  }
+
+  const wikiSkillMdPath = path.join(cwd, 'skills', 'llm-wiki', 'SKILL.md');
+  if (fs.existsSync(wikiSkillMdPath)) {
+    const wikiSkillMd = fs.readFileSync(wikiSkillMdPath, 'utf8');
+    const verMatch = wikiSkillMd.match(/^\s*version:\s*"?([^"\r\n]+)"?\s*$/m);
+    if (!verMatch || verMatch[1].trim() !== pkg.version) {
+      issues.push(
+        `skills/llm-wiki/SKILL.md metadata.version (${verMatch ? verMatch[1].trim() : 'ausente'}) != package.json (${pkg.version})`
+      );
+    }
+  } else {
+    issues.push('Falta skills/llm-wiki/SKILL.md');
+  }
+
+  for (const tmplName of WIKI_TEMPLATE_FILES) {
+    const tmplPath = path.join(cwd, 'templates', 'wiki', tmplName);
+    if (!fs.existsSync(tmplPath)) {
+      issues.push(`Falta plantilla templates/wiki/${tmplName}`);
+    }
   }
 
   return issues;
@@ -328,6 +350,30 @@ export async function runReleaseCheck(flags = {}, cwd = process.cwd()) {
       add('WARN', 'version-sync', updateInfo.message, rec);
     } else {
       add('OK', 'version-sync', 'Versiones del proyecto y contrato sincronizadas.');
+    }
+  }
+
+  // 7b. Auditoría de LLM Wiki (si está activa en el proyecto)
+  const resolvedWiki = resolveProjectWiki(cwd, flags.home);
+  if (resolvedWiki.active) {
+    const lintResult = lintProjectWiki(cwd, flags.home);
+    const hasSecrets = lintResult.stats.secrets > 0 || lintResult.checks.some((c) => c.id === 'secret-detected');
+    if (hasSecrets) {
+      add(
+        'FAIL',
+        'wiki-lint',
+        `Se detectaron ${lintResult.stats.secrets} posible(s) secreto(s) en la wiki.`,
+        'swf wiki lint'
+      );
+    } else if (lintResult.checks.length > 0) {
+      add(
+        'WARN',
+        'wiki-lint',
+        `LLM Wiki con ${lintResult.checks.length} incidencia(s) no bloqueante(s) (revisa links, páginas huérfanas o obsolescencia).`,
+        'swf wiki lint'
+      );
+    } else {
+      add('OK', 'wiki-lint', `LLM Wiki (${resolvedWiki.mode}) auditada sin incidencias.`);
     }
   }
 

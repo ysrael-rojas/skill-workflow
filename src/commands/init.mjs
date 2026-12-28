@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   PACKAGE_VERSION,
+  WIKI_REPO_DIR,
+  getGlobalPaths,
   resolveRepoSlug
 } from '../constants.mjs';
 import { detectProjectProfile } from '../detect.mjs';
@@ -13,13 +15,17 @@ import {
   isPathIgnoredByGit
 } from '../git.mjs';
 import { renderCiWorkflow } from '../ci-template.mjs';
+import { askChoice, askConfirm, isInteractive } from '../prompt.mjs';
 import {
   normalizeLf,
   readContractContent,
   readTemplate,
   renderTemplate,
-  upsertGitignoreSecretsBlock
+  upsertGitignoreSecretsBlock,
+  upsertWikiAgentsBlock
 } from '../templates.mjs';
+import { readJsonIfExists } from '../update-check.mjs';
+import { initProjectWiki } from '../wiki.mjs';
 
 function writeFileManaged(filePath, content, { force = false, dryRun = false, alwaysOverwrite = false, executable = false } = {}) {
   const exists = fs.existsSync(filePath);
@@ -44,8 +50,23 @@ export async function runInit(flags = {}, cwd = process.cwd()) {
   const withGithub = Boolean(flags['with-github']);
   const withEnv = Boolean(flags['with-env']);
   const withGuide = Boolean(flags['with-guide']);
+  const withWikiFlag = Boolean(flags['with-wiki']);
+  const noWikiFlag = Boolean(flags['no-wiki']);
+  const rawWikiMode = flags['wiki-mode'] !== undefined ? String(flags['wiki-mode']).trim().toLowerCase() : null;
   const noHooks = Boolean(flags['no-hooks']);
   const repo = resolveRepoSlug(flags.repo);
+
+  if (withWikiFlag && noWikiFlag) {
+    console.error('No puedes usar --with-wiki y --no-wiki al mismo tiempo.');
+    return 1;
+  }
+  if (rawWikiMode !== null && rawWikiMode !== 'repo' && rawWikiMode !== 'external') {
+    console.error(`Modo de wiki inválido "${flags['wiki-mode']}". Usa --wiki-mode repo o --wiki-mode external.`);
+    return 1;
+  }
+
+  const manifestPath = path.join(cwd, '.agents', 'skill-workflow.json');
+  const existingManifest = readJsonIfExists(manifestPath);
 
   const createdOrUpdated = [];
   const skipped = [];
@@ -111,6 +132,30 @@ export async function runInit(flags = {}, cwd = process.cwd()) {
   // 4. Autodetectar perfil del proyecto
   const profile = detectProjectProfile(cwd);
 
+  // 4b. Determinar opt-in opcional de LLM Wiki
+  let wikiAction = null;
+  if (withWikiFlag || rawWikiMode !== null) {
+    wikiAction = { mode: rawWikiMode || 'repo' };
+  } else if (noWikiFlag) {
+    wikiAction = null;
+  } else if (!existingManifest?.wiki && isInteractive({ flags })) {
+    const wantsWiki = await askConfirm(
+      '¿Deseas inicializar la memoria persistente (LLM Wiki) en este proyecto?',
+      { defaultYes: false }
+    );
+    if (wantsWiki) {
+      const chosenMode = await askChoice(
+        '¿Dónde deseas almacenar la wiki del proyecto?',
+        [
+          { value: 'repo', label: `En el repositorio (${WIKI_REPO_DIR}/)` },
+          { value: 'external', label: 'Externa en tu equipo (~/.skill-workflow/wikis/<slug>/)' }
+        ],
+        { defaultValue: 'repo' }
+      );
+      wikiAction = { mode: chosenMode };
+    }
+  }
+
   // 5. Escribir archivos gestionados y plantillas
   const contractStatus = writeFileManaged(
     path.join(cwd, '.agents', 'rules', 'contract.md'),
@@ -120,21 +165,37 @@ export async function runInit(flags = {}, cwd = process.cwd()) {
   createdOrUpdated.push(`.agents/rules/contract.md (${contractStatus})`);
 
   const manifest = {
+    ...(existingManifest || {}),
     version: PACKAGE_VERSION,
     repo,
     stack: profile.stack,
     hasPersistence: profile.hasPersistence,
-    gitGuide: withGuide,
+    gitGuide: withGuide ? true : Boolean(existingManifest?.gitGuide),
     updatedAt: new Date().toISOString()
   };
+
+  if (wikiAction?.mode === 'repo') {
+    manifest.wiki = {
+      enabled: true,
+      mode: 'repo',
+      path: WIKI_REPO_DIR
+    };
+  } else if (existingManifest?.wiki && existingManifest.wiki.mode === 'repo') {
+    manifest.wiki = existingManifest.wiki;
+  }
+
   const manifestStatus = writeFileManaged(
-    path.join(cwd, '.agents', 'skill-workflow.json'),
+    manifestPath,
     JSON.stringify(manifest, null, 2) + '\n',
     { dryRun, alwaysOverwrite: true }
   );
   createdOrUpdated.push(`.agents/skill-workflow.json (${manifestStatus})`);
 
-  const agentsRendered = renderTemplate(readTemplate('AGENTS.md.tmpl'), {
+  const shouldHaveRepoWikiBlock =
+    wikiAction?.mode === 'repo' ||
+    (existingManifest?.wiki?.mode === 'repo' && existingManifest?.wiki?.enabled !== false);
+
+  const baseAgentsRendered = renderTemplate(readTemplate('AGENTS.md.tmpl'), {
     PROJECT_NAME: profile.projectName,
     CONTRACT_VERSION: PACKAGE_VERSION,
     LINT_CMD: profile.lintCmd,
@@ -145,14 +206,59 @@ export async function runInit(flags = {}, cwd = process.cwd()) {
     PROD_DB: profile.prodDb,
     SEED_GUARD: profile.seedGuard
   });
-  const agentsStatus = writeFileManaged(path.join(cwd, 'AGENTS.md'), agentsRendered, {
+  const agentsRendered = shouldHaveRepoWikiBlock
+    ? upsertWikiAgentsBlock(baseAgentsRendered)
+    : baseAgentsRendered;
+  const agentsPath = path.join(cwd, 'AGENTS.md');
+  const agentsStatus = writeFileManaged(agentsPath, agentsRendered, {
     force,
     dryRun
   });
   if (agentsStatus === 'skipped') {
-    skipped.push('AGENTS.md (ya existe; usa --force para sobrescribir)');
+    if (wikiAction?.mode === 'repo') {
+      const currentAgents = fs.readFileSync(agentsPath, 'utf8');
+      const nextAgents = upsertWikiAgentsBlock(currentAgents);
+      if (nextAgents !== currentAgents) {
+        if (!dryRun) {
+          fs.writeFileSync(agentsPath, nextAgents, 'utf8');
+        }
+        createdOrUpdated.push('AGENTS.md (bloque LLM Wiki agregado)');
+      } else {
+        skipped.push('AGENTS.md (ya existe; bloque LLM Wiki ya presente)');
+      }
+    } else {
+      skipped.push('AGENTS.md (ya existe; usa --force para sobrescribir)');
+    }
   } else {
     createdOrUpdated.push(`AGENTS.md (${agentsStatus})`);
+  }
+
+  if (wikiAction) {
+    const wikiResult = initProjectWiki({
+      cwd,
+      homeDir: flags.home,
+      mode: wikiAction.mode,
+      force,
+      dryRun,
+      projectName: profile.projectName,
+      remoteUrl: git.originUrl
+    });
+    if (wikiAction.mode === 'repo') {
+      createdOrUpdated.push(
+        `${WIKI_REPO_DIR}/ (wiki repo: ${wikiResult.created.length} creado(s), ${wikiResult.updated.length} actualizado(s), ${wikiResult.skipped.length} omitido(s))`
+      );
+    } else {
+      createdOrUpdated.push(
+        `LLM Wiki externa inicializada (${wikiResult.wikiDir})`
+      );
+    }
+
+    const globalMeta = readJsonIfExists(getGlobalPaths(flags.home).metaJson);
+    if (globalMeta?.wikiEnabled !== true) {
+      warnings.push(
+        'El módulo global llm-wiki no está activado en meta.json. Sugerencia: swf install-global --with-wiki'
+      );
+    }
   }
 
   const logStatus = writeFileManaged(

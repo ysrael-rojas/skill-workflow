@@ -10,6 +10,11 @@ import {
   parseGitHubRepoSlug
 } from '../git.mjs';
 import { checkForUpdates, readJsonIfExists } from '../update-check.mjs';
+import {
+  lintProjectWiki,
+  listOrphanedRegistryEntries,
+  resolveProjectWiki
+} from '../wiki.mjs';
 import { runReleaseCheck } from './release.mjs';
 
 function deduplicate(items) {
@@ -234,6 +239,64 @@ export async function runDoctor(flags = {}, cwd = process.cwd()) {
       'OK',
       'git-guide',
       'Modo guía Git apagado por defecto (activa con "swf guide on" o usa "swf guide" bajo demanda).'
+    );
+  }
+
+  // 6b. Memoria persistente (LLM Wiki)
+  const globalMeta = readJsonIfExists(paths.metaJson);
+  const wiki = resolveProjectWiki(cwd, flags.home);
+  if (!wiki.mode) {
+    add('OK', 'wiki', 'desactivada (opcional; activa con "swf wiki init").');
+  } else if (!wiki.active) {
+    add('OK', 'wiki', `configurada en modo ${wiki.mode}, pero desactivada (activa con "swf wiki on").`);
+  } else {
+    const hasIndex = Boolean(wiki.indexPath && fs.existsSync(wiki.indexPath));
+    if (!hasIndex) {
+      add(
+        'WARN',
+        'wiki',
+        `activa (${wiki.mode}), pero falta index.md. Ejecuta "swf wiki init --force" o "swf wiki lint".`,
+        ['swf wiki lint', 'swf wiki init --force']
+      );
+    } else {
+      const lintResult = lintProjectWiki(cwd, flags.home);
+      if (!lintResult.ok) {
+        add(
+          'FAIL',
+          'wiki',
+          `activa (${wiki.mode}), pero lint detectó fallos (${lintResult.checks.filter((c) => c.level === 'FAIL').length} FAIL).`,
+          'swf wiki lint'
+        );
+      } else if (lintResult.checks.length > 0) {
+        add(
+          'WARN',
+          'wiki',
+          `activa (${wiki.mode}), con ${lintResult.checks.length} advertencia(s) en lint.`,
+          'swf wiki lint'
+        );
+      } else {
+        add('OK', 'wiki', `activa (${wiki.mode}, ${lintResult.stats.pages} página(s), sana).`);
+      }
+    }
+
+    const hasGeminiWikiSkill = fs.existsSync(path.join(paths.geminiWikiSkillDir, 'SKILL.md'));
+    const hasGlobalWikiSkill = fs.existsSync(path.join(paths.globalWikiSkillDir, 'SKILL.md'));
+    if (globalMeta?.wikiEnabled !== true || !hasGeminiWikiSkill || !hasGlobalWikiSkill) {
+      add(
+        'WARN',
+        'wiki-skill',
+        'Wiki activa localmente, pero la skill global llm-wiki no está completa o habilitada en meta.json.',
+        'swf install-global --with-wiki'
+      );
+    }
+  }
+
+  const orphanedEntries = listOrphanedRegistryEntries(flags.home);
+  if (orphanedEntries.length > 0) {
+    add(
+      'WARN',
+      'wiki-registry-orphans',
+      `Hay ${orphanedEntries.length} entrada(s) huérfana(s) en registry.json cuyos directorios ya no existen.`
     );
   }
 

@@ -10,7 +10,9 @@ export const VALUE_FLAGS = new Set([
   'done',
   'files',
   'ref',
-  'date'
+  'date',
+  'wiki-mode',
+  'mode'
 ]);
 
 const FLAG_DESCRIPTIONS = {
@@ -23,6 +25,11 @@ const FLAG_DESCRIPTIONS = {
   'with-github': { value: null, desc: 'Agrega plantilla de PR, protect-main-source y ci.yml por stack.' },
   'with-env': { value: null, desc: 'Genera .env.prod.example aunque no se detecte BD.' },
   'with-guide': { value: null, desc: 'Activa el modo guía Git/PR automático desde init (por defecto apagado).' },
+  'with-wiki': { value: null, desc: 'Activa/instala el módulo opcional de memoria persistente (LLM Wiki).' },
+  'no-wiki': { value: null, desc: 'Omite o desactiva la instalación del módulo opcional LLM Wiki.' },
+  'wiki-mode': { value: '<repo|external>', desc: 'Modo de almacenamiento de la wiki en init (repo en docs/wiki/ o external).' },
+  mode: { value: '<repo|external>', desc: 'Modo de almacenamiento de la wiki (repo en docs/wiki/ o external).' },
+  all: { value: null, desc: 'Incluye ítems resueltos y promovidos en swf wiki review.' },
   'no-hooks': { value: null, desc: 'No crea ni configura .githooks/ en init.' },
   'no-hook': { value: null, desc: 'No registra el hook SessionStart en install-global.' },
   'force-refresh': { value: null, desc: 'Fuerza consulta en vivo a GitHub ignorando caché.' },
@@ -54,7 +61,7 @@ export const COMMAND_SPECS = {
     usage: 'swf install-global [opciones]',
     short: 'Instala Capa A global, Skill y hook SessionStart.',
     summary: 'Instala la Capa A global (always_on), la Skill en Antigravity/multi-agente y el hook automático SessionStart de verificación de actualizaciones.',
-    flags: ['repo', 'home', 'dry-run', 'with-claude', 'no-hook', 'help'],
+    flags: ['repo', 'home', 'dry-run', 'with-claude', 'with-wiki', 'no-wiki', 'no-hook', 'help'],
     examples: [
       'swf install-global',
       'swf install-global --with-claude',
@@ -90,6 +97,9 @@ export const COMMAND_SPECS = {
       'with-github',
       'with-env',
       'with-guide',
+      'with-wiki',
+      'no-wiki',
+      'wiki-mode',
       'no-hooks',
       'help'
     ],
@@ -157,6 +167,29 @@ export const COMMAND_SPECS = {
       'swf log --asked "Corregir typo en README" --done "Actualizado README.md y verificado"',
       'swf log --asked "Ajustar copy" --done "Editado src/app.mjs" --files "src/app.mjs"',
       'swf log --asked "Fix menor" --done "Probado" --dry-run --json'
+    ]
+  },
+  wiki: {
+    name: 'wiki',
+    aliases: [],
+    usage: 'swf wiki [init|status|context|lint|on|off|review] [opciones]',
+    short: 'Gestiona la memoria persistente (LLM Wiki) del proyecto.',
+    summary: 'Inicializa, consulta, inyecta contexto compacto, audita (lint), activa/desactiva y revisa gotchas/contradicciones de la LLM Wiki del proyecto (modo repo o external).',
+    subcommands: [
+      { name: 'init', desc: 'Inicializa la wiki del proyecto en modo repo (docs/wiki/) o external.' },
+      { name: 'status', desc: 'Muestra estado, modo, ruta, páginas y tamaño de index.md.' },
+      { name: 'context', desc: 'Emite el bloque compacto de contexto de la wiki para hosts sin hook.' },
+      { name: 'lint', desc: 'Audita estructura, enlaces internos, staleness, tamaño y secretos.' },
+      { name: 'on', desc: 'Activa la wiki en este proyecto (y bloque AGENTS.md si es modo repo).' },
+      { name: 'off', desc: 'Desactiva la wiki en este proyecto (y quita bloque AGENTS.md si es repo).' },
+      { name: 'review', desc: 'Lista gotchas/contradicciones/fricciones y genera prompt Nivel 1.' }
+    ],
+    flags: ['mode', 'type', 'all', 'force', 'dry-run', 'home', 'color', 'no-color', 'json', 'help'],
+    examples: [
+      'swf wiki init --mode repo',
+      'swf wiki init --mode external',
+      'swf wiki lint --json',
+      'swf wiki review --type gotcha'
     ]
   },
   commands: {
@@ -253,6 +286,11 @@ export const COMMAND_GROUPS = [
     id: 'daily',
     title: 'Día a día (Git, micro-cambios y PR)',
     commands: ['status', 'guide', 'log', 'commands']
+  },
+  {
+    id: 'memory',
+    title: 'Memoria persistente (LLM Wiki)',
+    commands: ['wiki']
   },
   {
     id: 'quality',
@@ -381,6 +419,7 @@ export function formatGlobalHelp(packageName, packageVersion) {
     'status',
     'guide',
     'log',
+    'wiki',
     'commands',
     'doctor',
     'release',
