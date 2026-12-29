@@ -1,7 +1,7 @@
 ---
 title: "ADR-001: Reemplazar Engram por LLM Wiki como memoria persistente"
 status: active
-updated: 2026-12-28
+updated: 2026-12-29
 sources:
   - CONTRACT.md
   - AGENTS.md

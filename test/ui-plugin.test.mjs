@@ -204,14 +204,19 @@ test('sidecar HTTP standalone sirve assets, /api/state con etag, rutas de lectur
     const html = await htmlRes.text();
     assert.ok(html.includes('data-group="flow"'));
     assert.ok(html.includes('data-group="quality"'));
+    assert.equal(html.includes('type="module"'), false, 'no debe usar <script type="module"> por SafeContentFrame');
+    assert.ok(html.includes('<script src="/app.js"></script>'));
 
     const cssRes = await fetch(`${srv.baseUrl}/styles.css`);
     assert.equal(cssRes.status, 200);
     const jsRes = await fetch(`${srv.baseUrl}/app.js`);
     assert.equal(jsRes.status, 200);
-    const clientModRes = await fetch(`${srv.baseUrl}/client/views/graph.js`);
-    assert.equal(clientModRes.status, 200);
-    assert.match(clientModRes.headers.get('content-type') || '', /javascript/);
+    assert.match(jsRes.headers.get('content-type') || '', /javascript/);
+    const jsBundle = await jsRes.text();
+    assert.ok(jsBundle.includes('renderGraphTab'));
+    assert.ok(jsBundle.includes('computeGraphLayout'));
+    assert.equal(/^\s*(?:import|export)\s/m.test(jsBundle), false, 'el bundle clásico no debe contener import/export');
+    assert.doesNotThrow(() => new Function(jsBundle));
 
     const traversalRes = await fetch(`${srv.baseUrl}/client/../../package.json`);
     assert.equal(traversalRes.status, 404);
