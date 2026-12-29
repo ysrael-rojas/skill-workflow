@@ -20,51 +20,55 @@ function parseSemver(version) {
   };
 }
 
+function compareCore(left, right) {
+  const fields = ['major', 'minor', 'patch'];
+  for (const field of fields) {
+    if (left[field] !== right[field]) {
+      return left[field] > right[field] ? 1 : -1;
+    }
+  }
+  return 0;
+}
+
+function comparePrerelease(leftPre, rightPre) {
+  if (leftPre.length === 0 && rightPre.length === 0) return 0;
+  if (leftPre.length === 0) return 1;
+  if (rightPre.length === 0) return -1;
+
+  const minLen = Math.min(leftPre.length, rightPre.length);
+  for (let i = 0; i < minLen; i += 1) {
+    const leftId = leftPre[i];
+    const rightId = rightPre[i];
+    if (leftId === rightId) continue;
+
+    const leftIsNum = /^\d+$/.test(leftId);
+    const rightIsNum = /^\d+$/.test(rightId);
+
+    if (leftIsNum && rightIsNum) {
+      return Number(leftId) > Number(rightId) ? 1 : -1;
+    }
+    if (leftIsNum !== rightIsNum) {
+      return leftIsNum ? -1 : 1;
+    }
+    return leftId < rightId ? -1 : 1;
+  }
+
+  if (leftPre.length === rightPre.length) return 0;
+  return leftPre.length > rightPre.length ? 1 : -1;
+}
+
 /**
  * Compares two SemVer 2.0.0 versions including prerelease precedence.
  * Returns 1 if a > b, -1 if a < b, 0 if equal.
  */
 export function compareSemver(a, b) {
-  const pa = parseSemver(a);
-  const pb = parseSemver(b);
+  const parsedA = parseSemver(a);
+  const parsedB = parseSemver(b);
 
-  const coreDiff =
-    pa.major !== pb.major
-      ? pa.major - pb.major
-      : pa.minor !== pb.minor
-        ? pa.minor - pb.minor
-        : pa.patch - pb.patch;
-
+  const coreDiff = compareCore(parsedA, parsedB);
   if (coreDiff !== 0) {
-    return coreDiff > 0 ? 1 : -1;
+    return coreDiff;
   }
 
-  const aPre = pa.prerelease;
-  const bPre = pb.prerelease;
-
-  if (aPre.length === 0 && bPre.length === 0) return 0;
-  if (aPre.length === 0) return 1;
-  if (bPre.length === 0) return -1;
-
-  const minLen = Math.min(aPre.length, bPre.length);
-  for (let i = 0; i < minLen; i += 1) {
-    const ai = aPre[i];
-    const bi = bPre[i];
-    if (ai === bi) continue;
-
-    const aIsNum = /^\d+$/.test(ai);
-    const bIsNum = /^\d+$/.test(bi);
-
-    if (aIsNum && bIsNum) {
-      const diff = Number(ai) - Number(bi);
-      if (diff !== 0) return diff > 0 ? 1 : -1;
-    } else if (aIsNum !== bIsNum) {
-      return aIsNum ? -1 : 1;
-    } else {
-      return ai < bi ? -1 : 1;
-    }
-  }
-
-  if (aPre.length === bPre.length) return 0;
-  return aPre.length > bPre.length ? 1 : -1;
+  return comparePrerelease(parsedA.prerelease, parsedB.prerelease);
 }

@@ -1,14 +1,41 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import http from 'node:http';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSidecarHandlers } from './server-core.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const STATIC = {
-  '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
-  '/app.js': ['app.js', 'application/javascript; charset=utf-8']
-};
+const DEFAULT_STANDALONE_PORT = 4789;
+const MAX_JSON_BODY_BYTES = 1024 * 1024;
+const JS_CONTENT_TYPE = 'application/javascript; charset=utf-8';
+const CSS_CONTENT_TYPE = 'text/css; charset=utf-8';
+const HTML_CONTENT_TYPE = 'text/html; charset=utf-8';
+const JSON_CONTENT_TYPE = 'application/json; charset=utf-8';
+
+function collectClientJsFiles(baseDir, currentDir, entries) {
+  if (!existsSync(currentDir)) return;
+  for (const dirent of readdirSync(currentDir, { withFileTypes: true })) {
+    const fullPath = join(currentDir, dirent.name);
+    if (dirent.isDirectory()) {
+      collectClientJsFiles(baseDir, fullPath, entries);
+    } else if (dirent.isFile() && dirent.name.endsWith('.js')) {
+      const relPath = relative(baseDir, fullPath).replace(/\\/g, '/');
+      entries[`/${relPath}`] = [relPath, JS_CONTENT_TYPE];
+    }
+  }
+}
+
+/**
+ * Builds an explicit startup allowlist for static assets (zero runtime path traversal).
+ */
+function buildStaticAssetMap(baseDir) {
+  const assets = {
+    '/styles.css': ['styles.css', CSS_CONTENT_TYPE],
+    '/app.js': ['app.js', JS_CONTENT_TYPE]
+  };
+  collectClientJsFiles(baseDir, join(baseDir, 'client'), assets);
+  return assets;
+}
 
 function parseArg(name) {
   const argv = process.argv.slice(2);
@@ -19,23 +46,58 @@ function parseArg(name) {
   return undefined;
 }
 
-const core = await createSidecarHandlers({ homeOverride: parseArg('--home') });
-
-let sdk = null;
-try {
-  sdk = await import('sidecar_sdk');
-} catch {
-  sdk = null;
+function createHttpError(status, message) {
+  const err = new Error(message);
+  err.httpStatus = status;
+  return err;
 }
 
-if (sdk && typeof sdk.SidecarApp === 'function') {
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let totalBytes = 0;
+    let rejected = false;
+
+    req.on('data', (chunk) => {
+      if (rejected) return;
+      totalBytes += chunk.length;
+      if (totalBytes > MAX_JSON_BODY_BYTES) {
+        rejected = true;
+        reject(createHttpError(413, 'Payload excede el límite de 1 MB.'));
+        return;
+      }
+      chunks.push(chunk);
+    });
+
+    req.on('end', () => {
+      if (rejected) return;
+      if (chunks.length === 0) {
+        resolve({});
+        return;
+      }
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      } catch {
+        reject(createHttpError(400, 'JSON inválido en el cuerpo de la petición.'));
+      }
+    });
+
+    req.on('error', (err) => {
+      if (rejected) return;
+      rejected = true;
+      reject(createHttpError(400, err?.message || 'Error al leer el cuerpo de la petición.'));
+    });
+  });
+}
+
+function startSdkServer({ sdk, core, staticAssets, baseDir }) {
   const { SidecarApp, Response } = sdk;
   const app = new SidecarApp();
 
-  app.page('/', () => readFileSync(join(__dirname, 'index.html'), 'utf-8'));
+  app.page('/', () => readFileSync(join(baseDir, 'index.html'), 'utf-8'));
 
-  for (const [route, [file, contentType]] of Object.entries(STATIC)) {
-    app.api(route, () => new Response(readFileSync(join(__dirname, file), 'utf-8'), { contentType }), 'GET');
+  for (const [route, [relFile, contentType]] of Object.entries(staticAssets)) {
+    app.api(route, () => new Response(readFileSync(join(baseDir, relFile), 'utf-8'), { contentType }), 'GET');
   }
 
   for (const [key, handler] of Object.entries(core.routes)) {
@@ -47,7 +109,7 @@ if (sdk && typeof sdk.SidecarApp === 'function') {
         if (result.status !== 200) {
           return new Response(JSON.stringify(result.body), {
             status: result.status,
-            contentType: 'application/json; charset=utf-8'
+            contentType: JSON_CONTENT_TYPE
           });
         }
         return result.body;
@@ -57,58 +119,41 @@ if (sdk && typeof sdk.SidecarApp === 'function') {
   }
 
   app.run();
-} else {
-  // Modo standalone (desarrollo local y pruebas automatizadas sin sidecar_sdk)
-  const rawPort = parseArg('--port');
-  const port = rawPort !== undefined ? Number.parseInt(rawPort, 10) : 4789;
+}
 
-  const readJsonBody = (req) =>
-    new Promise((resolve) => {
-      const chunks = [];
-      let total = 0;
-      req.on('data', (chunk) => {
-        total += chunk.length;
-        if (total <= 1024 * 1024) chunks.push(chunk);
-      });
-      req.on('end', () => {
-        if (chunks.length === 0) return resolve({});
-        try {
-          resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
-        } catch {
-          resolve({});
-        }
-      });
-      req.on('error', () => resolve({}));
-    });
+function writeJson(res, status, body) {
+  res.writeHead(status, { 'Content-Type': JSON_CONTENT_TYPE });
+  res.end(JSON.stringify(body));
+}
 
+function startStandaloneServer({ core, staticAssets, baseDir, port }) {
   const server = http.createServer(async (req, res) => {
     const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
     const pathname = reqUrl.pathname;
     const method = (req.method || 'GET').toUpperCase();
 
     if (method === 'GET' && pathname === '/') {
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(readFileSync(join(__dirname, 'index.html'), 'utf-8'));
+      res.writeHead(200, { 'Content-Type': HTML_CONTENT_TYPE });
+      res.end(readFileSync(join(baseDir, 'index.html'), 'utf-8'));
       return;
     }
 
     if (method === 'GET' && pathname === '/preload.js') {
-      res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
+      res.writeHead(200, { 'Content-Type': JS_CONTENT_TYPE });
       res.end('/* standalone preload stub */\n');
       return;
     }
 
-    if (method === 'GET' && STATIC[pathname]) {
-      const [file, type] = STATIC[pathname];
-      res.writeHead(200, { 'Content-Type': type });
-      res.end(readFileSync(join(__dirname, file), 'utf-8'));
+    if (method === 'GET' && Object.hasOwn(staticAssets, pathname)) {
+      const [relFile, contentType] = staticAssets[pathname];
+      res.writeHead(200, { 'Content-Type': contentType });
+      res.end(readFileSync(join(baseDir, relFile), 'utf-8'));
       return;
     }
 
     const handler = core.routes[`${method} ${pathname}`];
     if (!handler) {
-      res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ ok: false, error: `Ruta no encontrada: ${method} ${pathname}` }));
+      writeJson(res, 404, { ok: false, error: `Ruta no encontrada: ${method} ${pathname}` });
       return;
     }
 
@@ -117,17 +162,17 @@ if (sdk && typeof sdk.SidecarApp === 'function') {
         ? Object.fromEntries(reqUrl.searchParams.entries())
         : await readJsonBody(req);
       const result = await handler(payload, {});
-      res.writeHead(result.status || 200, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify(result.body));
+      writeJson(res, result.status || 200, result.body);
     } catch (err) {
-      res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ ok: false, error: err?.message || 'Error interno' }));
+      const status = Number.isInteger(err?.httpStatus) ? err.httpStatus : 500;
+      writeJson(res, status, { ok: false, error: err?.message || 'Error interno' });
     }
   });
 
-  server.listen(Number.isFinite(port) ? port : 4789, '127.0.0.1', () => {
+  const targetPort = Number.isFinite(port) ? port : DEFAULT_STANDALONE_PORT;
+  server.listen(targetPort, '127.0.0.1', () => {
     const addr = server.address();
-    const actualPort = typeof addr === 'object' && addr ? addr.port : port;
+    const actualPort = typeof addr === 'object' && addr ? addr.port : targetPort;
     process.stdout.write(`SWF_SIDECAR_URL=http://127.0.0.1:${actualPort}\n`);
   });
 
@@ -136,4 +181,25 @@ if (sdk && typeof sdk.SidecarApp === 'function') {
   };
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
+}
+
+const staticAssets = buildStaticAssetMap(__dirname);
+const core = await createSidecarHandlers({ homeOverride: parseArg('--home') });
+
+let sdk = null;
+try {
+  sdk = await import('sidecar_sdk');
+} catch (err) {
+  if (err?.code !== 'ERR_MODULE_NOT_FOUND') {
+    process.stderr.write(`[swf_panel] Error al cargar sidecar_sdk: ${err?.message || err}\n`);
+  }
+  sdk = null;
+}
+
+if (sdk && typeof sdk.SidecarApp === 'function') {
+  startSdkServer({ sdk, core, staticAssets, baseDir: __dirname });
+} else {
+  const rawPort = parseArg('--port');
+  const port = rawPort !== undefined ? Number.parseInt(rawPort, 10) : DEFAULT_STANDALONE_PORT;
+  startStandaloneServer({ core, staticAssets, baseDir: __dirname, port });
 }

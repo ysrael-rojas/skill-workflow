@@ -6,7 +6,7 @@ import {
   PACKAGE_VERSION,
   getGlobalPaths
 } from '../constants.mjs';
-import { writeJsonAtomic } from '../json-store.mjs';
+import { readJsonState, writeJsonAtomic } from '../json-store.mjs';
 import { copyDirRecursive } from '../templates.mjs';
 import {
   createGuideTheme,
@@ -16,8 +16,7 @@ import {
   shouldUseColor
 } from '../ui.mjs';
 import { readJsonIfExists } from '../update-check.mjs';
-
-export const ANTIGRAVITY_PLUGIN_DIRNAME = 'skill-workflow';
+import { emitCommandError, isPlainObject } from './_shared/cli-io.mjs';
 
 const VALID_SUBCOMMANDS = ['install', 'uninstall', 'status'];
 const VALID_SUBCOMMAND_SET = new Set(VALID_SUBCOMMANDS);
@@ -46,6 +45,96 @@ function copyFileSafe(src, dest, dryRun) {
   fs.copyFileSync(src, dest);
 }
 
+function validatePluginSource(srcDir, paths, flags) {
+  if (!fs.existsSync(srcDir)) {
+    return {
+      ok: false,
+      error: `No se encontró el directorio fuente del plugin de Antigravity en: ${srcDir}`,
+      warnings: []
+    };
+  }
+
+  const missingSourceFiles = REQUIRED_PLUGIN_FILES.filter(
+    (relPath) => !fs.existsSync(path.join(srcDir, relPath))
+  );
+  if (missingSourceFiles.length > 0) {
+    return {
+      ok: false,
+      error: `Faltan artefactos fuente del plugin UI (${missingSourceFiles.join(', ')}).`,
+      warnings: []
+    };
+  }
+
+  const antigravityDetected = fs.existsSync(paths.geminiConfigDir);
+  if (!antigravityDetected && !flags.force && !flags.home) {
+    return {
+      ok: false,
+      error: `El panel UI es exclusivo de Antigravity y no se detectó ${paths.geminiConfigDir}. Instálalo con Antigravity presente o usa --force para crear el directorio.`,
+      warnings: []
+    };
+  }
+
+  const pluginJsonSrcPath = path.join(srcDir, 'plugin.json');
+  const pluginJsonState = readJsonState(pluginJsonSrcPath);
+  if (pluginJsonState.status !== 'ok' || !isPlainObject(pluginJsonState.data)) {
+    const reason = pluginJsonState.status === 'missing'
+      ? 'archivo faltante'
+      : (pluginJsonState.error?.message || 'JSON inválido');
+    return {
+      ok: false,
+      error: `No se pudo leer ${pluginJsonSrcPath} (${reason}).`,
+      warnings: []
+    };
+  }
+
+  const warnings = antigravityDetected
+    ? []
+    : [`No existía ${paths.geminiConfigDir}; se creará únicamente para el plugin de Antigravity.`];
+
+  return { ok: true, pluginJson: pluginJsonState.data, warnings };
+}
+
+function cleanupLegacyMcpArtifacts(destDir, actions, warnings) {
+  for (const entry of LEGACY_MCP_ENTRIES) {
+    const legacyPath = path.join(destDir, entry);
+    if (!fs.existsSync(legacyPath)) continue;
+    try {
+      fs.rmSync(legacyPath, { recursive: true, force: true });
+      actions.push(`Resto antiguo MCP App eliminado: ${legacyPath}`);
+    } catch (err) {
+      const reason = err?.code || err?.message || String(err);
+      warnings.push(
+        `No se pudo eliminar resto antiguo (${legacyPath}: ${reason}); se limpiará al reiniciar Antigravity.`
+      );
+    }
+  }
+}
+
+function copyPluginRuntime(destDir, { dryRun, actions, warnings }) {
+  const runtimeDir = path.join(destDir, 'runtime');
+  if (!dryRun) {
+    fs.mkdirSync(runtimeDir, { recursive: true });
+    fs.copyFileSync(path.join(PACKAGE_ROOT, 'package.json'), path.join(runtimeDir, 'package.json'));
+    const contractSrc = path.join(PACKAGE_ROOT, 'CONTRACT.md');
+    if (fs.existsSync(contractSrc)) {
+      fs.copyFileSync(contractSrc, path.join(runtimeDir, 'CONTRACT.md'));
+    }
+    // In-place recursive copy avoids EPERM on Windows while the sidecar process holds handles.
+    copyDirRecursive(path.join(PACKAGE_ROOT, 'src'), path.join(runtimeDir, 'src'));
+    copyDirRecursive(path.join(PACKAGE_ROOT, 'templates'), path.join(runtimeDir, 'templates'));
+    cleanupLegacyMcpArtifacts(destDir, actions, warnings);
+  }
+  actions.push(`Runtime autocontenido actualizado (in-place): ${runtimeDir}`);
+}
+
+function syncUiEnabledMeta(metaJsonPath, enabled, dryRun) {
+  if (dryRun) return;
+  const existingMeta = readJsonIfExists(metaJsonPath);
+  if (!isPlainObject(existingMeta)) return;
+  if (existingMeta.uiEnabled === enabled) return;
+  writeJsonAtomic(metaJsonPath, { ...existingMeta, uiEnabled: enabled });
+}
+
 export function getAntigravityUiStatus(flags = {}) {
   const paths = getGlobalPaths(flags.home);
   const pluginDir = paths.geminiUiPluginDir;
@@ -54,10 +143,12 @@ export function getAntigravityUiStatus(flags = {}) {
   const missingFiles = REQUIRED_PLUGIN_FILES.filter(
     (relPath) => !fs.existsSync(path.join(pluginDir, relPath))
   );
-  const hasRuntimePkg = fs.existsSync(path.join(pluginDir, 'runtime', 'package.json'));
-  const hasRuntimeSrc = fs.existsSync(path.join(pluginDir, 'runtime', 'src'));
-  if (!hasRuntimePkg) missingFiles.push(path.join('runtime', 'package.json'));
-  if (!hasRuntimeSrc) missingFiles.push(path.join('runtime', 'src'));
+  if (!fs.existsSync(path.join(pluginDir, 'runtime', 'package.json'))) {
+    missingFiles.push(path.join('runtime', 'package.json'));
+  }
+  if (!fs.existsSync(path.join(pluginDir, 'runtime', 'src'))) {
+    missingFiles.push(path.join('runtime', 'src'));
+  }
 
   const pluginMeta = readJsonIfExists(path.join(pluginDir, 'plugin.json'));
   const version = typeof pluginMeta?.version === 'string' ? pluginMeta.version : null;
@@ -78,127 +169,44 @@ export function getAntigravityUiStatus(flags = {}) {
 
 export function installAntigravityUiPlugin(flags = {}) {
   const dryRun = Boolean(flags['dry-run']);
-  const force = Boolean(flags.force);
   const paths = getGlobalPaths(flags.home);
   const srcDir = getPluginSourceDir();
   const destDir = paths.geminiUiPluginDir;
   const actions = [];
-  const warnings = [];
 
-  if (!fs.existsSync(srcDir)) {
-    return {
-      ok: false,
-      error: `No se encontró el directorio fuente del plugin de Antigravity en: ${srcDir}`,
-      pluginDir: destDir,
-      actions,
-      warnings
-    };
+  const validation = validatePluginSource(srcDir, paths, flags);
+  if (!validation.ok) {
+    return { ok: false, error: validation.error, pluginDir: destDir, actions, warnings: validation.warnings };
   }
 
-  const missingSourceFiles = REQUIRED_PLUGIN_FILES.filter(
-    (relPath) => !fs.existsSync(path.join(srcDir, relPath))
-  );
-  if (missingSourceFiles.length > 0) {
-    return {
-      ok: false,
-      error: `Faltan artefactos fuente del plugin UI (${missingSourceFiles.join(', ')}).`,
-      pluginDir: destDir,
-      actions,
-      warnings
-    };
-  }
-
-  const antigravityDetected = fs.existsSync(paths.geminiConfigDir);
-  if (!antigravityDetected && !force && !flags.home) {
-    return {
-      ok: false,
-      error: `El panel UI es exclusivo de Antigravity y no se detectó ${paths.geminiConfigDir}. Instálalo con Antigravity presente o usa --force para crear el directorio.`,
-      pluginDir: destDir,
-      actions,
-      warnings
-    };
-  }
-
-  if (!antigravityDetected) {
-    warnings.push(
-      `No existía ${paths.geminiConfigDir}; se creará únicamente para el plugin de Antigravity.`
-    );
-  }
-
-  // 1. plugin.json con versión sincronizada al CLI
-  const rawPluginJson = JSON.parse(fs.readFileSync(path.join(srcDir, 'plugin.json'), 'utf8'));
-  const syncedPluginJson = {
-    ...rawPluginJson,
-    version: PACKAGE_VERSION
-  };
+  const warnings = [...validation.warnings];
+  const manifestDest = path.join(destDir, 'plugin.json');
   if (!dryRun) {
-    writeJsonAtomic(path.join(destDir, 'plugin.json'), syncedPluginJson);
+    writeJsonAtomic(manifestDest, { ...validation.pluginJson, version: PACKAGE_VERSION });
   }
-  actions.push(`Manifiesto del plugin Antigravity escrito: ${path.join(destDir, 'plugin.json')}`);
+  actions.push(`Manifiesto del plugin Antigravity escrito: ${manifestDest}`);
 
-  // 2. Archivos del plugin (sin tocar ~/.claude ni ~/.agents)
-  for (const relPath of REQUIRED_PLUGIN_FILES) {
-    if (relPath === 'plugin.json') continue;
-    const srcFile = path.join(srcDir, relPath);
-    const destFile = path.join(destDir, relPath);
-    copyFileSafe(srcFile, destFile, dryRun);
-    actions.push(`Archivo instalado: ${destFile}`);
-  }
+  const logoSrc = path.join(srcDir, 'assets', 'logo.svg');
+  const logoDest = path.join(destDir, 'assets', 'logo.svg');
+  copyFileSafe(logoSrc, logoDest, dryRun);
+  actions.push(`Archivo instalado: ${logoDest}`);
 
-  // 3. Runtime autocontenido (copia in-place segura: evita EPERM en Windows cuando el sidecar está activo)
-  const runtimeDir = path.join(destDir, 'runtime');
-  const runtimePkgSrc = path.join(PACKAGE_ROOT, 'package.json');
-  const runtimeContractSrc = path.join(PACKAGE_ROOT, 'CONTRACT.md');
-  const runtimeSrcDir = path.join(PACKAGE_ROOT, 'src');
-  const runtimeTemplatesDir = path.join(PACKAGE_ROOT, 'templates');
-
+  const sidecarSrcDir = path.join(srcDir, 'sidecars', 'swf_panel');
+  const sidecarDestDir = path.join(destDir, 'sidecars', 'swf_panel');
   if (!dryRun) {
-    fs.mkdirSync(runtimeDir, { recursive: true });
-    fs.copyFileSync(runtimePkgSrc, path.join(runtimeDir, 'package.json'));
-    if (fs.existsSync(runtimeContractSrc)) {
-      fs.copyFileSync(runtimeContractSrc, path.join(runtimeDir, 'CONTRACT.md'));
-    }
-    copyDirRecursive(runtimeSrcDir, path.join(runtimeDir, 'src'));
-    copyDirRecursive(runtimeTemplatesDir, path.join(runtimeDir, 'templates'));
-
-    // Limpieza no bloqueante de restos del antiguo MCP App v1
-    for (const entry of LEGACY_MCP_ENTRIES) {
-      const legacyPath = path.join(destDir, entry);
-      if (fs.existsSync(legacyPath)) {
-        try {
-          fs.rmSync(legacyPath, { recursive: true, force: true });
-          actions.push(`Resto antiguo MCP App eliminado: ${legacyPath}`);
-        } catch {
-          warnings.push(`No se pudo eliminar resto antiguo (${legacyPath}); se limpiará al reiniciar Antigravity.`);
-        }
-      }
-    }
+    copyDirRecursive(sidecarSrcDir, sidecarDestDir);
   }
-  actions.push(`Runtime autocontenido actualizado (in-place): ${runtimeDir}`);
+  actions.push(`Directorio sidecar instalado: ${sidecarDestDir}`);
 
-  // 4. Sincronizar flag uiEnabled en meta.json si ya existe
-  const existingMeta = readJsonIfExists(paths.metaJson);
-  if (existingMeta && typeof existingMeta === 'object' && !Array.isArray(existingMeta)) {
-    if (!dryRun) {
-      writeJsonAtomic(paths.metaJson, {
-        ...existingMeta,
-        uiEnabled: true
-      });
-    }
-  }
+  copyPluginRuntime(destDir, { dryRun, actions, warnings });
+  syncUiEnabledMeta(paths.metaJson, true, dryRun);
 
-  return {
-    ok: true,
-    dryRun,
-    pluginDir: destDir,
-    version: PACKAGE_VERSION,
-    actions,
-    warnings
-  };
+  return { ok: true, dryRun, pluginDir: destDir, version: PACKAGE_VERSION, actions, warnings };
 }
 
 export function uninstallAntigravityUiPlugin(flags = {}) {
   const dryRun = Boolean(flags['dry-run']);
+  const updateMeta = flags.updateMeta !== false;
   const paths = getGlobalPaths(flags.home);
   const pluginDir = paths.geminiUiPluginDir;
   const existed = fs.existsSync(pluginDir);
@@ -206,124 +214,100 @@ export function uninstallAntigravityUiPlugin(flags = {}) {
   if (existed && !dryRun) {
     fs.rmSync(pluginDir, { recursive: true, force: true });
   }
-
-  const existingMeta = readJsonIfExists(paths.metaJson);
-  if (existingMeta && typeof existingMeta === 'object' && !Array.isArray(existingMeta)) {
-    if (!dryRun && existingMeta.uiEnabled !== false) {
-      writeJsonAtomic(paths.metaJson, {
-        ...existingMeta,
-        uiEnabled: false
-      });
-    }
+  if (updateMeta) {
+    syncUiEnabledMeta(paths.metaJson, false, dryRun);
   }
 
-  return {
-    ok: true,
-    dryRun,
-    removed: existed,
-    pluginDir
-  };
+  return { ok: true, dryRun, removed: existed, pluginDir };
 }
 
-export async function runUi(subcommand = 'status', flags = {}) {
-  const rawSub = typeof subcommand === 'string' && subcommand.trim() ? subcommand.trim().toLowerCase() : 'status';
-  const jsonOutput = Boolean(flags.json);
+function formatUiPluginStatusLine(status, theme) {
+  if (status.complete) {
+    const level = status.versionMatch ? 'OK' : 'WARN';
+    const msg = `Plugin instalado en ${status.pluginDir} (v${status.version || '?'} | CLI v${status.cliVersion})`;
+    return renderStatusLine(theme, level, msg);
+  }
+  if (status.installed) {
+    const msg = `Plugin incompleto en ${status.pluginDir} (faltan: ${status.missingFiles.join(', ')})`;
+    return renderStatusLine(theme, 'WARN', msg);
+  }
+  return renderStatusLine(theme, 'SKIP', `Plugin no instalado (${status.pluginDir})`);
+}
 
-  if (!VALID_SUBCOMMAND_SET.has(rawSub)) {
-    const suggestion = suggestClosest(rawSub, VALID_SUBCOMMANDS);
-    const hint = suggestion ? ` ¿Quisiste decir "${suggestion}"?` : '';
-    const msg = `Subcomando desconocido para ui: "${subcommand}".${hint} Usa: install, uninstall o status.`;
-    if (jsonOutput) {
-      console.log(JSON.stringify({ ok: false, error: msg }, null, 2));
-    } else {
-      console.error(msg);
-    }
+function renderUiStatus(flags, theme) {
+  const status = getAntigravityUiStatus(flags);
+  if (flags.json) {
+    console.log(JSON.stringify({ ok: true, ...status }, null, 2));
+    return 0;
+  }
+
+  console.log(renderHeader(theme, 'Panel UI exclusivo de Antigravity (skill-workflow):'));
+  console.log(
+    `  ${renderStatusLine(
+      theme,
+      status.antigravityDetected ? 'OK' : 'WARN',
+      `Antigravity (~/.gemini/config): ${status.antigravityDetected ? 'detectado' : 'no encontrado'}`
+    )}`
+  );
+  console.log(`  ${formatUiPluginStatusLine(status, theme)}`);
+  console.log('');
+
+  const synced = status.complete && status.versionMatch;
+  console.log(
+    renderNextStep(
+      theme,
+      synced
+        ? 'En Antigravity, abre el panel con el pill [Skill Workflow](sidecar://skill-workflow/swf_panel/) o el botón "+" del panel lateral.'
+        : 'Instala o actualiza el plugin sidecar exclusivo de Antigravity.',
+      [synced ? 'swf doctor' : 'swf ui install']
+    )
+  );
+  return 0;
+}
+
+function renderUiInstall(flags, theme) {
+  const res = installAntigravityUiPlugin(flags);
+  if (flags.json) {
+    console.log(JSON.stringify(res, null, 2));
+    return res.ok ? 0 : 1;
+  }
+  if (!res.ok) {
+    console.error(res.error);
     return 1;
   }
 
-  const theme = createGuideTheme(shouldUseColor(flags));
-
-  if (rawSub === 'status') {
-    const status = getAntigravityUiStatus(flags);
-    if (jsonOutput) {
-      console.log(JSON.stringify({ ok: true, ...status }, null, 2));
-      return 0;
-    }
-
-    console.log(renderHeader(theme, 'Panel UI exclusivo de Antigravity (skill-workflow):'));
-    console.log(
-      `  ${renderStatusLine(
-        theme,
-        status.antigravityDetected ? 'OK' : 'WARN',
-        `Antigravity (~/.gemini/config): ${status.antigravityDetected ? 'detectado' : 'no encontrado'}`
-      )}`
-    );
-    console.log(
-      `  ${renderStatusLine(
-        theme,
-        status.complete && status.versionMatch ? 'OK' : status.installed ? 'WARN' : 'SKIP',
-        status.complete
-          ? `Plugin instalado en ${status.pluginDir} (v${status.version || '?'} | CLI v${status.cliVersion})`
-          : status.installed
-            ? `Plugin incompleto en ${status.pluginDir} (faltan: ${status.missingFiles.join(', ')})`
-            : `Plugin no instalado (${status.pluginDir})`
-      )}`
-    );
-    console.log('');
-    console.log(
-      renderNextStep(
-        theme,
-        status.complete && status.versionMatch
-          ? 'En Antigravity, abre el panel con el pill [Skill Workflow](sidecar://skill-workflow/swf_panel/) o el botón "+" del panel lateral.'
-          : 'Instala o actualiza el plugin sidecar exclusivo de Antigravity.',
-        [status.complete && status.versionMatch ? 'swf doctor' : 'swf ui install']
-      )
-    );
-    return 0;
+  console.log(
+    renderHeader(
+      theme,
+      res.dryRun
+        ? `[dry-run] Instalación simulada del plugin UI de Antigravity v${res.version}:`
+        : `Plugin UI exclusivo de Antigravity instalado (v${res.version}).`
+    )
+  );
+  for (const item of res.actions) {
+    console.log(`  ${renderStatusLine(theme, 'OK', item)}`);
   }
-
-  if (rawSub === 'install') {
-    const res = installAntigravityUiPlugin(flags);
-    if (jsonOutput) {
-      console.log(JSON.stringify(res, null, 2));
-      return res.ok ? 0 : 1;
-    }
-    if (!res.ok) {
-      console.error(res.error);
-      return 1;
-    }
-
-    console.log(
-      renderHeader(
-        theme,
-        res.dryRun
-          ? `[dry-run] Instalación simulada del plugin UI de Antigravity v${res.version}:`
-          : `Plugin UI exclusivo de Antigravity instalado (v${res.version}).`
-      )
-    );
-    for (const item of res.actions) {
-      console.log(`  ${renderStatusLine(theme, 'OK', item)}`);
-    }
-    for (const warn of res.warnings) {
-      console.log(`  ${renderStatusLine(theme, 'WARN', warn)}`);
-    }
-    console.log('');
-    console.log(
-      renderNextStep(
-        theme,
-        'En Antigravity, el panel aparecerá con el pill clicable [Skill Workflow](sidecar://skill-workflow/swf_panel/) en chat y en el botón "+" del panel lateral. Solo funciona en Antigravity.',
-        ['swf ui status']
-      )
-    );
-    return 0;
+  for (const warn of res.warnings) {
+    console.log(`  ${renderStatusLine(theme, 'WARN', warn)}`);
   }
+  console.log('');
+  console.log(
+    renderNextStep(
+      theme,
+      'En Antigravity, el panel aparecerá con el pill clicable [Skill Workflow](sidecar://skill-workflow/swf_panel/) en chat y en el botón "+" del panel lateral. Solo funciona en Antigravity.',
+      ['swf ui status']
+    )
+  );
+  return 0;
+}
 
-  // uninstall
+function renderUiUninstall(flags, theme) {
   const res = uninstallAntigravityUiPlugin(flags);
-  if (jsonOutput) {
+  if (flags.json) {
     console.log(JSON.stringify(res, null, 2));
     return 0;
   }
+
   console.log(
     renderHeader(
       theme,
@@ -340,4 +324,21 @@ export async function runUi(subcommand = 'status', flags = {}) {
     )}`
   );
   return 0;
+}
+
+export async function runUi(subcommand = 'status', flags = {}) {
+  const rawSub = typeof subcommand === 'string' && subcommand.trim() ? subcommand.trim().toLowerCase() : 'status';
+  if (!VALID_SUBCOMMAND_SET.has(rawSub)) {
+    const suggestion = suggestClosest(rawSub, VALID_SUBCOMMANDS);
+    const hint = suggestion ? ` ¿Quisiste decir "${suggestion}"?` : '';
+    return emitCommandError(
+      `Subcomando desconocido para ui: "${subcommand}".${hint} Usa: install, uninstall o status.`,
+      { json: Boolean(flags.json) }
+    );
+  }
+
+  const theme = createGuideTheme(shouldUseColor(flags));
+  if (rawSub === 'status') return renderUiStatus(flags, theme);
+  if (rawSub === 'install') return renderUiInstall(flags, theme);
+  return renderUiUninstall(flags, theme);
 }

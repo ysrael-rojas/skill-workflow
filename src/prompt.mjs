@@ -15,8 +15,7 @@ export function isInteractive({
     return false;
   }
   if (env?.SKILL_WORKFLOW_NON_INTERACTIVE === '1') return false;
-  if (!stdin?.isTTY || !stdout?.isTTY) return false;
-  return true;
+  return Boolean(stdin?.isTTY && stdout?.isTTY);
 }
 
 async function readLineWithEof(rl, promptText, fallback) {
@@ -33,15 +32,20 @@ async function readLineWithEof(rl, promptText, fallback) {
   }
 }
 
-export async function askConfirm(
-  question,
-  { defaultYes = false, stdin = process.stdin, stdout = process.stdout } = {}
-) {
+async function runPromptLoop({
+  stdin = process.stdin,
+  stdout = process.stdout,
+  buildPrompt,
+  parseAnswer,
+  defaultValue,
+  eofFallback = '',
+  invalidMessage,
+  exhaustedMessage
+}) {
   if (!stdin || stdin.destroyed || stdin.readableEnded) {
-    return defaultYes;
+    return defaultValue;
   }
 
-  const suffix = defaultYes ? '[S/n]' : '[s/N]';
   const rl = readline.createInterface({
     input: stdin,
     output: stdout,
@@ -50,23 +54,49 @@ export async function askConfirm(
 
   try {
     for (let attempt = 0; attempt < MAX_PROMPT_ATTEMPTS; attempt += 1) {
-      const { closed, answer } = await readLineWithEof(rl, `${question} ${suffix} `, '');
-      if (closed) return defaultYes;
+      const promptText = buildPrompt(attempt);
+      const { closed, answer } = await readLineWithEof(rl, promptText, eofFallback);
+      if (closed) return defaultValue;
 
-      const trimmed = answer.trim();
-      if (trimmed === '') return defaultYes;
-      if (YES_PATTERN.test(trimmed)) return true;
-      if (NO_PATTERN.test(trimmed)) return false;
+      const parsed = parseAnswer(answer.trim());
+      if (parsed.valid) {
+        return parsed.value;
+      }
 
-      if (attempt < MAX_PROMPT_ATTEMPTS - 1) {
-        stdout.write('Respuesta no válida. Escribe s (sí) o n (no).\n');
+      if (attempt < MAX_PROMPT_ATTEMPTS - 1 && invalidMessage) {
+        stdout.write(`${invalidMessage}\n`);
       }
     }
-    stdout.write(`Se agotaron los intentos; se tomó la opción por defecto: ${defaultYes ? 'sí' : 'no'}.\n`);
-    return defaultYes;
+    if (exhaustedMessage) {
+      stdout.write(`${exhaustedMessage}\n`);
+    }
+    return defaultValue;
   } finally {
     rl.close();
   }
+}
+
+export async function askConfirm(
+  question,
+  { defaultYes = false, stdin = process.stdin, stdout = process.stdout } = {}
+) {
+  const suffix = defaultYes ? '[S/n]' : '[s/N]';
+  const promptText = `${question} ${suffix} `;
+
+  return runPromptLoop({
+    stdin,
+    stdout,
+    buildPrompt: () => promptText,
+    parseAnswer: (trimmed) => {
+      if (trimmed === '') return { valid: true, value: defaultYes };
+      if (YES_PATTERN.test(trimmed)) return { valid: true, value: true };
+      if (NO_PATTERN.test(trimmed)) return { valid: true, value: false };
+      return { valid: false };
+    },
+    defaultValue: defaultYes,
+    invalidMessage: 'Respuesta no válida. Escribe s (sí) o n (no).',
+    exhaustedMessage: `Se agotaron los intentos; se tomó la opción por defecto: ${defaultYes ? 'sí' : 'no'}.`
+  });
 }
 
 function normalizeChoices(choices) {
@@ -85,6 +115,25 @@ function normalizeChoices(choices) {
   });
 }
 
+function resolveChoiceAnswer(trimmed, normalized, effectiveDefault) {
+  if (trimmed === '') {
+    return { valid: true, value: effectiveDefault };
+  }
+  if (/^\d+$/.test(trimmed)) {
+    const num = Number.parseInt(trimmed, 10);
+    if (num >= 1 && num <= normalized.length) {
+      return { valid: true, value: normalized[num - 1].value };
+    }
+  }
+  const matchByValue = normalized.find(
+    (choice) => choice.value.toLowerCase() === trimmed.toLowerCase()
+  );
+  if (matchByValue) {
+    return { valid: true, value: matchByValue.value };
+  }
+  return { valid: false };
+}
+
 export async function askChoice(
   question,
   choices,
@@ -97,7 +146,7 @@ export async function askChoice(
 
   const effectiveDefault =
     defaultValue !== undefined ? String(defaultValue) : normalized[0].value;
-  const defaultIdx = normalized.findIndex((c) => c.value === effectiveDefault);
+  const defaultIdx = normalized.findIndex((choice) => choice.value === effectiveDefault);
 
   const lines = [question];
   normalized.forEach((choice, idx) => {
@@ -105,52 +154,21 @@ export async function askChoice(
     lines.push(`  ${idx + 1}) ${choice.label}${marker}`);
   });
   const hint = defaultIdx !== -1 ? ` [${defaultIdx + 1}]` : '';
-  const promptText = `${lines.join('\n')}\nElige una opción (1-${normalized.length})${hint}: `;
+  const initialPrompt = `${lines.join('\n')}\nElige una opción (1-${normalized.length})${hint}: `;
+  const retryPrompt = `Opción (1-${normalized.length})${hint}: `;
 
-  if (!stdin || stdin.destroyed || stdin.readableEnded) {
-    return effectiveDefault;
-  }
+  const defaultChoice = normalized.find((choice) => choice.value === effectiveDefault);
+  const defaultLabel = defaultChoice ? defaultChoice.label : effectiveDefault;
 
-  const rl = readline.createInterface({
-    input: stdin,
-    output: stdout,
-    terminal: Boolean(stdin?.isTTY)
+  return runPromptLoop({
+    stdin,
+    stdout,
+    buildPrompt: (attempt) => (attempt === 0 ? initialPrompt : retryPrompt),
+    parseAnswer: (trimmed) => resolveChoiceAnswer(trimmed, normalized, effectiveDefault),
+    defaultValue: effectiveDefault,
+    invalidMessage: `Opción no válida. Elige un número entre 1 y ${normalized.length}.`,
+    exhaustedMessage: `Se agotaron los intentos; se tomó la opción por defecto: ${defaultLabel}.`
   });
-
-  try {
-    for (let attempt = 0; attempt < MAX_PROMPT_ATTEMPTS; attempt += 1) {
-      const prompt = attempt === 0 ? promptText : `Opción (1-${normalized.length})${hint}: `;
-      const { closed, answer } = await readLineWithEof(rl, prompt, '');
-      if (closed) return effectiveDefault;
-
-      const trimmed = answer.trim();
-      if (trimmed === '') return effectiveDefault;
-
-      if (/^\d+$/.test(trimmed)) {
-        const num = Number.parseInt(trimmed, 10);
-        if (num >= 1 && num <= normalized.length) {
-          return normalized[num - 1].value;
-        }
-      }
-
-      const matchByValue = normalized.find(
-        (c) => c.value.toLowerCase() === trimmed.toLowerCase()
-      );
-      if (matchByValue) {
-        return matchByValue.value;
-      }
-
-      if (attempt < MAX_PROMPT_ATTEMPTS - 1) {
-        stdout.write(`Opción no válida. Elige un número entre 1 y ${normalized.length}.\n`);
-      }
-    }
-    const defaultChoice = normalized.find((c) => c.value === effectiveDefault);
-    const defaultLabel = defaultChoice ? defaultChoice.label : effectiveDefault;
-    stdout.write(`Se agotaron los intentos; se tomó la opción por defecto: ${defaultLabel}.\n`);
-    return effectiveDefault;
-  } finally {
-    rl.close();
-  }
 }
 
 export async function askText(
@@ -158,40 +176,25 @@ export async function askText(
   { defaultValue = '', required = false, stdin = process.stdin, stdout = process.stdout } = {}
 ) {
   const fallback = String(defaultValue ?? '');
-  if (!stdin || stdin.destroyed || stdin.readableEnded) {
-    return fallback;
-  }
-
   const hint = fallback !== '' ? ` [${fallback}]` : '';
   const promptText = `${question}${hint}: `;
+  const exhaustedMessage = fallback !== ''
+    ? `Se agotaron los intentos; se tomó el valor por defecto: ${fallback}.`
+    : 'Se agotaron los intentos; se dejó el campo vacío.';
 
-  const rl = readline.createInterface({
-    input: stdin,
-    output: stdout,
-    terminal: Boolean(stdin?.isTTY)
+  return runPromptLoop({
+    stdin,
+    stdout,
+    buildPrompt: () => promptText,
+    parseAnswer: (trimmed) => {
+      if (trimmed !== '') return { valid: true, value: trimmed };
+      if (fallback !== '') return { valid: true, value: fallback };
+      if (!required) return { valid: true, value: '' };
+      return { valid: false };
+    },
+    defaultValue: fallback,
+    eofFallback: fallback,
+    invalidMessage: 'Este campo es obligatorio. Escribe un valor.',
+    exhaustedMessage
   });
-
-  try {
-    for (let attempt = 0; attempt < MAX_PROMPT_ATTEMPTS; attempt += 1) {
-      const { closed, answer } = await readLineWithEof(rl, promptText, fallback);
-      if (closed) return fallback;
-
-      const trimmed = answer.trim();
-      if (trimmed !== '') return trimmed;
-      if (fallback !== '') return fallback;
-      if (!required) return '';
-
-      if (attempt < MAX_PROMPT_ATTEMPTS - 1) {
-        stdout.write('Este campo es obligatorio. Escribe un valor.\n');
-      }
-    }
-    if (fallback !== '') {
-      stdout.write(`Se agotaron los intentos; se tomó el valor por defecto: ${fallback}.\n`);
-    } else {
-      stdout.write('Se agotaron los intentos; se dejó el campo vacío.\n');
-    }
-    return fallback;
-  } finally {
-    rl.close();
-  }
 }

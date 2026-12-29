@@ -8,6 +8,8 @@ import {
   WIKI_BLOCK_START
 } from './constants.mjs';
 
+const CONTRACT_START_PATTERN = /<!-- skill-workflow:start[^>]*-->/;
+
 export function readContractContent() {
   return fs.readFileSync(path.join(PACKAGE_ROOT, 'CONTRACT.md'), 'utf8');
 }
@@ -27,6 +29,70 @@ export function renderTemplate(template, vars) {
 
 export function normalizeLf(content) {
   return String(content ?? '').replace(/\r\n?/g, '\n');
+}
+
+function findBlockBounds(content, startMatcher, endMarker) {
+  let startIdx = -1;
+  if (startMatcher instanceof RegExp) {
+    const match = content.match(startMatcher);
+    startIdx = match ? match.index : -1;
+  } else {
+    startIdx = content.indexOf(startMatcher);
+  }
+  const endIdx = content.indexOf(endMarker);
+  if (startIdx === -1 || endIdx === -1 || endIdx <= startIdx) {
+    return null;
+  }
+  return { startIdx, endIdx };
+}
+
+function upsertBoundedBlock({ existingContent, wrapped, startMatcher, endMarker }) {
+  const normalized = normalizeLf(existingContent);
+  if (!normalized.trim()) {
+    return `${wrapped}\n`;
+  }
+
+  const bounds = findBlockBounds(normalized, startMatcher, endMarker);
+  if (!bounds) {
+    return `${normalized.trimEnd()}\n\n${wrapped}\n`;
+  }
+
+  const before = normalized.slice(0, bounds.startIdx).trimEnd();
+  const after = normalized.slice(bounds.endIdx + endMarker.length).trimStart();
+  const parts = [];
+  if (before) parts.push(before);
+  parts.push(wrapped);
+  if (after) parts.push(after);
+  return `${parts.join('\n\n')}\n`;
+}
+
+function removeBoundedBlock({ existingContent, startMatcher, endMarker }) {
+  if (!existingContent || typeof existingContent !== 'string') {
+    return { found: false, content: '', isEmpty: true };
+  }
+
+  const normalized = normalizeLf(existingContent);
+  const bounds = findBlockBounds(normalized, startMatcher, endMarker);
+  if (!bounds) {
+    return {
+      found: false,
+      content: existingContent,
+      isEmpty: existingContent.trim().length === 0
+    };
+  }
+
+  const before = normalized.slice(0, bounds.startIdx).trimEnd();
+  const after = normalized.slice(bounds.endIdx + endMarker.length).trimStart();
+  const parts = [];
+  if (before) parts.push(before);
+  if (after) parts.push(after);
+
+  const content = parts.length > 0 ? `${parts.join('\n\n')}\n` : '';
+  return {
+    found: true,
+    content,
+    isEmpty: content.length === 0
+  };
 }
 
 export const SECRETS_GITIGNORE_START = '# skill-workflow:secrets:start';
@@ -50,80 +116,31 @@ export const SECRETS_GITIGNORE_BLOCK = [
 ].join('\n');
 
 export function upsertGitignoreSecretsBlock(existingContent = '') {
-  const normalized = normalizeLf(String(existingContent ?? ''));
-  if (!normalized.trim()) {
-    return `${SECRETS_GITIGNORE_BLOCK}\n`;
-  }
-
-  const startIdx = normalized.indexOf(SECRETS_GITIGNORE_START);
-  const endIdx = normalized.indexOf(SECRETS_GITIGNORE_END);
-  if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
-    const before = normalized.slice(0, startIdx).trimEnd();
-    const after = normalized.slice(endIdx + SECRETS_GITIGNORE_END.length).trimStart();
-    const parts = [];
-    if (before) parts.push(before);
-    parts.push(SECRETS_GITIGNORE_BLOCK);
-    if (after) parts.push(after);
-    return `${parts.join('\n\n')}\n`;
-  }
-
-  return `${normalized.trimEnd()}\n\n${SECRETS_GITIGNORE_BLOCK}\n`;
+  return upsertBoundedBlock({
+    existingContent,
+    wrapped: SECRETS_GITIGNORE_BLOCK,
+    startMatcher: SECRETS_GITIGNORE_START,
+    endMarker: SECRETS_GITIGNORE_END
+  });
 }
 
 export function upsertMarkedBlock(existingContent, blockBody, version) {
   const startMarker = `${BLOCK_START_PREFIX} v${version} -->`;
-  const wrapped = `${startMarker}\n${blockBody.trimEnd()}\n${BLOCK_END_MARKER}`;
-
-  if (!existingContent || !existingContent.trim()) {
-    return `${wrapped}\n`;
-  }
-
-  const startRegex = /<!-- skill-workflow:start[^>]*-->/;
-  const startMatch = existingContent.match(startRegex);
-  const endIdx = existingContent.indexOf(BLOCK_END_MARKER);
-
-  if (startMatch && endIdx !== -1 && endIdx > startMatch.index) {
-    const before = existingContent.slice(0, startMatch.index).trimEnd();
-    const after = existingContent.slice(endIdx + BLOCK_END_MARKER.length).trimStart();
-    const parts = [];
-    if (before) parts.push(before);
-    parts.push(wrapped);
-    if (after) parts.push(after);
-    return `${parts.join('\n\n')}\n`;
-  }
-
-  return `${existingContent.trimEnd()}\n\n${wrapped}\n`;
+  const wrapped = `${startMarker}\n${normalizeLf(blockBody).trimEnd()}\n${BLOCK_END_MARKER}`;
+  return upsertBoundedBlock({
+    existingContent,
+    wrapped,
+    startMatcher: CONTRACT_START_PATTERN,
+    endMarker: BLOCK_END_MARKER
+  });
 }
 
 export function removeMarkedBlock(existingContent) {
-  if (!existingContent || typeof existingContent !== 'string') {
-    return { found: false, content: '', isEmpty: true };
-  }
-
-  const startRegex = /<!-- skill-workflow:start[^>]*-->/;
-  const startMatch = existingContent.match(startRegex);
-  const endIdx = existingContent.indexOf(BLOCK_END_MARKER);
-
-  if (!startMatch || endIdx === -1 || endIdx <= startMatch.index) {
-    return {
-      found: false,
-      content: existingContent,
-      isEmpty: existingContent.trim().length === 0
-    };
-  }
-
-  const before = existingContent.slice(0, startMatch.index).trimEnd();
-  const after = existingContent.slice(endIdx + BLOCK_END_MARKER.length).trimStart();
-  const parts = [];
-  if (before) parts.push(before);
-  if (after) parts.push(after);
-
-  const content = parts.length > 0 ? `${parts.join('\n\n')}\n` : '';
-  return {
-    found: true,
-    content,
-    isEmpty: content.length === 0
-  };
+  return removeBoundedBlock({
+    existingContent,
+    startMatcher: CONTRACT_START_PATTERN,
+    endMarker: BLOCK_END_MARKER
+  });
 }
 
 export const WIKI_AGENTS_BLOCK = [
@@ -135,77 +152,30 @@ export const WIKI_AGENTS_BLOCK = [
 ].join('\n');
 
 export function upsertWikiAgentsBlock(existingContent = '', wikiBlockBody = WIKI_AGENTS_BLOCK) {
-  let inner = normalizeLf(String(wikiBlockBody ?? '')).trim();
+  let inner = normalizeLf(wikiBlockBody).trim();
   if (inner.startsWith(WIKI_BLOCK_START) && inner.endsWith(WIKI_BLOCK_END)) {
     inner = inner
       .slice(WIKI_BLOCK_START.length, inner.length - WIKI_BLOCK_END.length)
       .trim();
   }
   const wrapped = `${WIKI_BLOCK_START}\n${inner}\n${WIKI_BLOCK_END}`;
-  const normalized = normalizeLf(String(existingContent ?? ''));
-
-  if (!normalized.trim()) {
-    return `${wrapped}\n`;
-  }
-
-  const startIdx = normalized.indexOf(WIKI_BLOCK_START);
-  const endIdx = normalized.indexOf(WIKI_BLOCK_END);
-  if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
-    const before = normalized.slice(0, startIdx).trimEnd();
-    const after = normalized.slice(endIdx + WIKI_BLOCK_END.length).trimStart();
-    const parts = [];
-    if (before) parts.push(before);
-    parts.push(wrapped);
-    if (after) parts.push(after);
-    return `${parts.join('\n\n')}\n`;
-  }
-
-  return `${normalized.trimEnd()}\n\n${wrapped}\n`;
+  return upsertBoundedBlock({
+    existingContent,
+    wrapped,
+    startMatcher: WIKI_BLOCK_START,
+    endMarker: WIKI_BLOCK_END
+  });
 }
 
 export function removeWikiAgentsBlock(existingContent) {
-  if (!existingContent || typeof existingContent !== 'string') {
-    return { found: false, content: '', isEmpty: true };
-  }
-
-  const startIdx = existingContent.indexOf(WIKI_BLOCK_START);
-  const endIdx = existingContent.indexOf(WIKI_BLOCK_END);
-
-  if (startIdx === -1 || endIdx === -1 || endIdx <= startIdx) {
-    return {
-      found: false,
-      content: existingContent,
-      isEmpty: existingContent.trim().length === 0
-    };
-  }
-
-  const normalized = normalizeLf(existingContent);
-  const nStartIdx = normalized.indexOf(WIKI_BLOCK_START);
-  const nEndIdx = normalized.indexOf(WIKI_BLOCK_END);
-  const before = normalized.slice(0, nStartIdx).trimEnd();
-  const after = normalized.slice(nEndIdx + WIKI_BLOCK_END.length).trimStart();
-  const parts = [];
-  if (before) parts.push(before);
-  if (after) parts.push(after);
-
-  const content = parts.length > 0 ? `${parts.join('\n\n')}\n` : '';
-  return {
-    found: true,
-    content,
-    isEmpty: content.length === 0
-  };
+  return removeBoundedBlock({
+    existingContent,
+    startMatcher: WIKI_BLOCK_START,
+    endMarker: WIKI_BLOCK_END
+  });
 }
 
 export function copyDirRecursive(srcDir, destDir) {
   fs.mkdirSync(destDir, { recursive: true });
-  const entries = fs.readdirSync(srcDir, { withFileTypes: true });
-  for (const entry of entries) {
-    const srcPath = path.join(srcDir, entry.name);
-    const destPath = path.join(destDir, entry.name);
-    if (entry.isDirectory()) {
-      copyDirRecursive(srcPath, destPath);
-    } else {
-      fs.copyFileSync(srcPath, destPath);
-    }
-  }
+  fs.cpSync(srcDir, destDir, { recursive: true, force: true });
 }

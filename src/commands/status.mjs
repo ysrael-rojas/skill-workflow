@@ -5,16 +5,42 @@ import {
   inspectBranchDivergence,
   inspectGitStatus,
   inspectWorkingTree,
-  isPathIgnoredByGit
+  isPathIgnoredByGit,
+  isProtectedBranch
 } from '../git.mjs';
 import {
   createGuideTheme,
   detectDefaultShell,
   formatShellCommands,
+  renderBoxBanner,
+  renderSectionDivider,
   shouldUseColor
 } from '../ui.mjs';
 import { readJsonIfExists } from '../update-check.mjs';
 import { resolveProjectWiki } from '../wiki.mjs';
+
+const MICRO_CHANGE_MAX_FILES = 2;
+const TRIAGE_SAMPLE_LIMIT = 3;
+
+const EMPTY_WORKING_TREE = {
+  files: [],
+  staged: [],
+  unstaged: [],
+  untracked: [],
+  sensitiveFiles: [],
+  safeFiles: []
+};
+
+const EMPTY_DIVERGENCE = {
+  comparable: false,
+  leftRef: null,
+  rightRef: null,
+  leftAhead: 0,
+  rightAhead: 0
+};
+
+const SIGNIFICANT_PATH_RE = /(?:^|\/)(?:package(?:-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|Dockerfile|docker-compose[^/]*|\.github\/|\.githooks\/|prisma\/|migrations?\/|schema\.|CONTRACT\.md$|skill-workflow\.json$|\.env|.*\.sql$|src\/|bin\/|plugins\/|api\/|lib\/|server\/)/i;
+const DOC_OR_TEST_RE = /(?:^|\/)(?:README\.md|CHANGELOG\.md|docs\/|.*\.md$|test\/|tests\/|.*\.test\.|.*\.spec\.)/i;
 
 function resolveNextStep({ git, workingTree, divergence, wikiSummary }) {
   const shell = detectDefaultShell();
@@ -30,7 +56,7 @@ function resolveNextStep({ git, workingTree, divergence, wikiSummary }) {
       command: formatShellCommands(['git add .', 'git commit -m "chore: initial commit"'], shell)
     };
   }
-  if (git.currentBranch === 'main' || git.currentBranch === 'master') {
+  if (isProtectedBranch(git.currentBranch)) {
     return {
       reason: `Estás en la rama protegida "${git.currentBranch}".`,
       command: git.hasDev ? 'git switch dev' : 'git switch -c dev'
@@ -78,9 +104,6 @@ function resolveNextStep({ git, workingTree, divergence, wikiSummary }) {
   };
 }
 
-const SIGNIFICANT_PATH_RE = /(?:^|\/)(?:package(?:-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|Dockerfile|docker-compose[^/]*|\.github\/|\.githooks\/|prisma\/|migrations?\/|schema\.|CONTRACT\.md$|skill-workflow\.json$|\.env|.*\.sql$|src\/|bin\/|plugins\/|api\/|lib\/|server\/)/i;
-const DOC_OR_TEST_RE = /(?:^|\/)(?:README\.md|CHANGELOG\.md|docs\/|.*\.md$|test\/|tests\/|.*\.test\.|.*\.spec\.)/i;
-
 export function computeTriageEstimate(workingTree = { files: [], sensitiveFiles: [] }, git = {}) {
   const files = Array.isArray(workingTree.files) ? workingTree.files : [];
   const sensitiveFiles = Array.isArray(workingTree.sensitiveFiles) ? workingTree.sensitiveFiles : [];
@@ -94,23 +117,24 @@ export function computeTriageEstimate(workingTree = { files: [], sensitiveFiles:
   }
 
   const reasons = [];
-  if (git.currentBranch === 'main' || git.currentBranch === 'master') {
+  if (isProtectedBranch(git.currentBranch)) {
     reasons.push(`Rama protegida "${git.currentBranch}" (cambia a dev antes de editar).`);
   }
   if (sensitiveFiles.length > 0) {
     reasons.push(`Archivos sensibles detectados (${sensitiveFiles.length}).`);
   }
-  if (files.length > 2) {
-    reasons.push(`Alcance de ${files.length} archivos (> 2 archivos).`);
+  if (files.length > MICRO_CHANGE_MAX_FILES) {
+    reasons.push(`Alcance de ${files.length} archivos (> ${MICRO_CHANGE_MAX_FILES} archivos).`);
   }
 
   const significantHits = files
-    .map((f) => String(f.path || '').replace(/\\/g, '/'))
-    .filter((p) => p && SIGNIFICANT_PATH_RE.test(p) && !DOC_OR_TEST_RE.test(p));
+    .map((file) => String(file.path || '').replace(/\\/g, '/'))
+    .filter((filePath) => filePath && SIGNIFICANT_PATH_RE.test(filePath) && !DOC_OR_TEST_RE.test(filePath));
 
   if (significantHits.length > 0) {
-    const sample = significantHits.slice(0, 3).join(', ');
-    reasons.push(`Impacto en código/config/infraestructura (${sample}${significantHits.length > 3 ? ', ...' : ''}).`);
+    const sample = significantHits.slice(0, TRIAGE_SAMPLE_LIMIT).join(', ');
+    const suffix = significantHits.length > TRIAGE_SAMPLE_LIMIT ? ', ...' : '';
+    reasons.push(`Impacto en código/config/infraestructura (${sample}${suffix}).`);
   }
 
   if (reasons.length > 0) {
@@ -132,13 +156,11 @@ export function computeTriageEstimate(workingTree = { files: [], sensitiveFiles:
 
 export function collectStatusData(flags = {}, cwd = process.cwd()) {
   const git = inspectGitStatus(cwd);
-  const workingTree = git.isRepo
-    ? inspectWorkingTree(cwd)
-    : { files: [], staged: [], unstaged: [], untracked: [], sensitiveFiles: [], safeFiles: [] };
+  const workingTree = git.isRepo ? inspectWorkingTree(cwd) : EMPTY_WORKING_TREE;
   const divergence =
     git.isRepo && git.hasCommits && git.hasDev && git.hasMain
       ? inspectBranchDivergence(cwd, 'dev', 'main')
-      : { comparable: false, leftRef: null, rightRef: null, leftAhead: 0, rightAhead: 0 };
+      : EMPTY_DIVERGENCE;
   const gitignoreProtected = git.isRepo ? isPathIgnoredByGit(cwd, '.env') : false;
   const manifest = readJsonIfExists(path.join(cwd, '.agents', 'skill-workflow.json'));
   const resolvedWiki = resolveProjectWiki(cwd, flags.home);
@@ -187,38 +209,44 @@ export function collectStatusData(flags = {}, cwd = process.cwd()) {
   };
 }
 
-export async function runStatus(flags = {}, cwd = process.cwd()) {
-  const jsonOutput = Boolean(flags.json);
-  const { git, workingTree, divergence, wikiSummary, manifest, payload } = collectStatusData(flags, cwd);
-  const { hooksActive, gitignoreProtected, nextStep } = payload;
+function formatBranchLabel(git, theme) {
+  if (!git.isRepo) return theme.danger('sin Git');
+  if (!git.hasCommits) return theme.cmdAlt(`${git.currentBranch || 'main'} (sin commits)`);
+  if (isProtectedBranch(git.currentBranch)) return theme.danger(`${git.currentBranch} (protegida)`);
+  return theme.ok(git.currentBranch || 'DETACHED HEAD');
+}
 
-  if (jsonOutput) {
+function formatSyncLabel(divergence, theme) {
+  if (!divergence.comparable) return theme.dim('N/A');
+  if (divergence.rightAhead > 0) {
+    return theme.cmdAlt(
+      `${divergence.rightRef} adelante +${divergence.rightAhead} | dev adelante +${divergence.leftAhead}`
+    );
+  }
+  return theme.ok(`alineado con ${divergence.rightRef} (dev +${divergence.leftAhead})`);
+}
+
+function formatWikiState(wikiSummary, theme) {
+  if (!wikiSummary.enabled) return theme.dim('desactivada');
+  if (wikiSummary.mode === 'repo' && !wikiSummary.trusted) return theme.cmdAlt('activa (sin aprobar)');
+  if (wikiSummary.unseeded) return theme.cmdAlt('activa (sin poblar)');
+  return theme.ok('activa');
+}
+
+function formatWikiLine(wikiSummary, theme) {
+  const detail = wikiSummary.mode ? ` (${wikiSummary.mode}: ${wikiSummary.path || 'N/A'})` : '';
+  return `  Wiki:            ${formatWikiState(wikiSummary, theme)}${detail}`;
+}
+
+export async function runStatus(flags = {}, cwd = process.cwd()) {
+  const { git, workingTree, divergence, wikiSummary, manifest, payload } = collectStatusData(flags, cwd);
+  if (flags.json) {
     console.log(JSON.stringify(payload, null, 2));
     return 0;
   }
 
   const theme = createGuideTheme(shouldUseColor(flags));
-  const branchText = !git.isRepo
-    ? theme.danger('sin Git')
-    : !git.hasCommits
-      ? theme.cmdAlt(`${git.currentBranch || 'main'} (sin commits)`)
-      : git.currentBranch === 'main' || git.currentBranch === 'master'
-        ? theme.danger(`${git.currentBranch} (protegida)`)
-        : theme.ok(git.currentBranch || 'DETACHED HEAD');
-
-  let syncText = theme.dim('N/A');
-  if (divergence.comparable) {
-    if (divergence.rightAhead > 0) {
-      syncText = theme.cmdAlt(
-        `${divergence.rightRef} adelante +${divergence.rightAhead} | dev adelante +${divergence.leftAhead}`
-      );
-    } else {
-      syncText = theme.ok(
-        `alineado con ${divergence.rightRef} (dev +${divergence.leftAhead})`
-      );
-    }
-  }
-
+  const { hooksActive, gitignoreProtected, nextStep } = payload;
   const changesText =
     workingTree.files.length === 0
       ? theme.ok('limpio')
@@ -237,36 +265,21 @@ export async function runStatus(flags = {}, cwd = process.cwd()) {
     : `sin manifiesto local (CLI v${PACKAGE_VERSION})`;
 
   const lines = [
-    theme.border('╭──────────────────────────────────────────────────────────────────'),
-    `${theme.border('│')} ${theme.header('ESTADO · skill-workflow (swf status)')} ${theme.dim(`v${PACKAGE_VERSION}`)}`,
-    theme.border('╰──────────────────────────────────────────────────────────────────'),
-    `  Rama activa:     ${branchText}`,
-    `  Sync dev/main:   ${syncText}`,
+    renderBoxBanner(theme, [
+      `${theme.header('ESTADO · skill-workflow (swf status)')} ${theme.dim(`v${PACKAGE_VERSION}`)}`
+    ]),
+    `  Rama activa:     ${formatBranchLabel(git, theme)}`,
+    `  Sync dev/main:   ${formatSyncLabel(divergence, theme)}`,
     `  Cambios:         ${changesText}`,
     `  Seguridad:       ${securityParts.join(' | ')}`,
     `  Contrato:        ${contractText}`
   ];
 
   if (wikiSummary.enabled || wikiSummary.mode) {
-    const wikiState = wikiSummary.enabled
-      ? wikiSummary.mode === 'repo' && !wikiSummary.trusted
-        ? theme.cmdAlt('activa (sin aprobar)')
-        : wikiSummary.unseeded
-          ? theme.cmdAlt('activa (sin poblar)')
-          : theme.ok('activa')
-      : theme.dim('desactivada');
-    const wikiDetail = wikiSummary.mode
-      ? ` (${wikiSummary.mode}: ${wikiSummary.path || 'N/A'})`
-      : '';
-    lines.push(`  Wiki:            ${wikiState}${wikiDetail}`);
+    lines.push(formatWikiLine(wikiSummary, theme));
   }
 
-  lines.push(
-    '',
-    `${theme.border('├─')} ${theme.badge('[SIGUIENTE PASO]')}`,
-    `  ${theme.dim(nextStep.reason)}`
-  );
-
+  lines.push('', renderSectionDivider(theme, 'SIGUIENTE PASO'), `  ${theme.dim(nextStep.reason)}`);
   if (nextStep.command) {
     lines.push(`  ${theme.cmd(nextStep.command)}`);
   }

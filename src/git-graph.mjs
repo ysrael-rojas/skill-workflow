@@ -1,75 +1,400 @@
-import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import {
   inspectBranchDivergence,
   inspectGitStatus,
-  inspectWorkingTree
+  inspectUpstream,
+  inspectWorkingTree,
+  isProtectedBranch,
+  readLatestTag,
+  runGitReadOnly
 } from './git.mjs';
-import { readJsonIfExists } from './update-check.mjs';
+import { resolvePrBaseBranch } from './git-guide.mjs';
+import { readJsonIfExists } from './json-store.mjs';
 
-function runGitReadOnly(cwd, args) {
-  try {
-    return execFileSync('git', args, {
-      cwd,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe']
-    }).trim();
-  } catch {
-    return null;
-  }
+const DEFAULT_GRAPH_COMMIT_LIMIT = 12;
+const MAX_HASH_LENGTH = 12;
+const MAX_SUBJECT_LENGTH = 140;
+
+const EMPTY_DIVERGENCE = {
+  comparable: false,
+  leftRef: 'dev',
+  rightRef: 'main',
+  leftAhead: 0,
+  rightAhead: 0
+};
+
+function pluralizeCommits(count) {
+  return `${count} commit${count === 1 ? '' : 's'}`;
 }
 
-function readUpstreamCounts(cwd) {
-  const out = runGitReadOnly(cwd, ['rev-list', '--left-right', '--count', '@{u}...HEAD']);
-  if (!out) return null;
-  const parts = out.split(/\s+/);
-  if (parts.length < 2) return null;
-  const behind = Number.parseInt(parts[0], 10);
-  const ahead = Number.parseInt(parts[1], 10);
-  if (!Number.isFinite(behind) || !Number.isFinite(ahead)) return null;
-  return { ahead, behind };
+function readUpstreamPair(cwd) {
+  const info = inspectUpstream(cwd);
+  if (!info.hasUpstream) return null;
+  return { ahead: info.ahead, behind: info.behind };
 }
 
-function readLatestTag(cwd) {
-  const out = runGitReadOnly(cwd, ['describe', '--tags', '--abbrev=0']);
-  return out ? out.split(/\r?\n/)[0].trim() : null;
-}
-
-function readRecentCommits(cwd, limit = 12) {
-  const out = runGitReadOnly(cwd, [
+// Git-graph requires parents, refs, --all, and ms timestamps; git.mjs readRecentCommits only emits flat linear log.
+function readGraphCommits(cwd, limit = DEFAULT_GRAPH_COMMIT_LIMIT) {
+  const res = runGitReadOnly(cwd, [
     'log',
     '--all',
-    `-n`,
+    '-n',
     String(limit),
     '--format=%h%x1f%p%x1f%D%x1f%s%x1f%ct'
   ]);
-  if (!out) return [];
+  if (!res.ok || !res.stdout) return [];
+
   const commits = [];
-  for (const rawLine of out.split(/\r?\n/)) {
+  for (const rawLine of res.stdout.split(/\r?\n/)) {
     if (!rawLine) continue;
     const [hash = '', parentsRaw = '', refsRaw = '', subject = '', ctRaw = ''] = rawLine.split('\x1f');
     if (!hash) continue;
-    const parents = parentsRaw ? parentsRaw.split(/\s+/).filter(Boolean) : [];
-    const refs = refsRaw
-      ? refsRaw.split(',').map((r) => r.trim()).filter(Boolean)
-      : [];
     const ct = Number.parseInt(ctRaw, 10);
     commits.push({
-      hash: hash.slice(0, 12),
-      parents: parents.map((p) => p.slice(0, 12)),
-      refs,
-      subject: subject.slice(0, 140),
+      hash: hash.slice(0, MAX_HASH_LENGTH),
+      parents: parentsRaw ? parentsRaw.split(/\s+/).filter(Boolean).map((p) => p.slice(0, MAX_HASH_LENGTH)) : [],
+      refs: refsRaw ? refsRaw.split(',').map((r) => r.trim()).filter(Boolean) : [],
+      subject: subject.slice(0, MAX_SUBJECT_LENGTH),
       ts: Number.isFinite(ct) ? ct * 1000 : null
     });
   }
   return commits;
 }
 
-function inferBaseBranch(branch) {
-  if (!branch || branch === 'dev' || branch === 'main' || branch === 'master' || branch.startsWith('hotfix/')) {
-    return 'main';
+function buildNonRepoGraph(packageVersion) {
+  const nodes = [
+    {
+      id: 'working-tree',
+      label: 'Working Tree',
+      meta: 'sin Git',
+      state: 'warn',
+      detail: 'La carpeta todavía no es un repositorio Git.',
+      action: { label: 'Ver estado', tab: 'graph' }
+    },
+    {
+      id: 'branch',
+      label: 'sin Git',
+      meta: 'inicializar',
+      state: 'danger',
+      detail: 'Ejecuta "swf init --init-git" para iniciar main y dev.',
+      command: 'swf init --init-git',
+      action: { label: 'Ver Auditoría', tab: 'doctor' }
+    },
+    {
+      id: 'origin-branch',
+      label: 'origin',
+      meta: 'sin remoto',
+      state: 'idle',
+      detail: 'Conecta un remoto en GitHub cuando el repo esté creado.',
+      action: { label: 'Ver Guía Git', tab: 'guide', step: 'push' }
+    },
+    {
+      id: 'pr',
+      label: 'PR → main',
+      meta: 'pendiente',
+      state: 'idle',
+      detail: 'Disponible una vez que el repositorio tenga ramas y remoto.',
+      action: { label: 'Ver Guía PR', tab: 'guide', step: 'pr' }
+    },
+    {
+      id: 'main',
+      label: 'main (prod)',
+      meta: 'N/A',
+      state: 'idle',
+      detail: 'Rama de producción protegida.',
+      action: { label: 'Pre-Release', tab: 'doctor', mode: 'release' }
+    },
+    {
+      id: 'release',
+      label: 'sin tag',
+      meta: packageVersion ? `pkg v${packageVersion}` : '',
+      state: 'idle',
+      detail: 'Sin tags publicados todavía.',
+      action: { label: 'Pre-Release', tab: 'doctor', mode: 'release' }
+    }
+  ];
+
+  return {
+    isRepo: false,
+    activeNodeId: 'branch',
+    nodes,
+    edges: [
+      { from: 'working-tree', to: 'branch', label: '', state: 'idle' },
+      { from: 'branch', to: 'origin-branch', label: '', state: 'idle' },
+      { from: 'origin-branch', to: 'pr', label: '', state: 'idle' },
+      { from: 'pr', to: 'main', label: '', state: 'idle' },
+      { from: 'main', to: 'release', label: '', state: 'idle' }
+    ],
+    commits: [],
+    latestTag: null,
+    packageVersion,
+    upstream: null
+  };
+}
+
+function computeWorkingTreeStage(workingTree) {
+  const fileCount = workingTree.files.length;
+  const sensitiveCount = workingTree.sensitiveFiles.length;
+
+  let state = 'ok';
+  let meta = 'limpio';
+  let detail = 'No hay cambios locales sin commitear.';
+
+  if (sensitiveCount > 0) {
+    state = 'danger';
+    meta = `${sensitiveCount} sensible(s)`;
+    detail = `Atención: ${sensitiveCount} archivo(s) sensible(s) detectado(s). Exclúyelos antes de hacer commit.`;
+  } else if (fileCount > 0) {
+    state = 'warn';
+    meta = `${fileCount} cambio${fileCount === 1 ? '' : 's'}`;
+    detail = `${fileCount} archivo(s) pendiente(s) de stage/commit.`;
   }
-  return 'dev';
+
+  return {
+    fileCount,
+    sensitiveCount,
+    state,
+    node: {
+      id: 'working-tree',
+      label: 'Working Tree',
+      meta,
+      state,
+      detail,
+      command: fileCount > 0 ? 'swf guide commit' : null,
+      action: { label: 'Abrir Commit', tab: 'guide', step: 'commit' }
+    }
+  };
+}
+
+function computeBranchStage({ git, branch, isProtected, fileCount }) {
+  let state = 'ok';
+  let meta = 'activa';
+  let detail = `Rama de trabajo actual: "${branch}".`;
+  let command = null;
+
+  if (isProtected) {
+    state = 'danger';
+    meta = 'protegida';
+    detail = `Estás en la rama protegida "${branch}". Cambia a "dev" antes de editar.`;
+    command = git.hasDev ? 'git switch dev' : 'git switch -c dev';
+  } else if (!git.currentBranch) {
+    state = 'danger';
+    meta = 'detached';
+  } else if (!git.hasCommits) {
+    state = 'warn';
+    meta = '0 commits';
+    detail = 'Crea el commit inicial antes de ramificar "dev".';
+  } else if (fileCount > 0) {
+    state = 'active';
+  }
+
+  return {
+    state,
+    node: {
+      id: 'branch',
+      label: branch,
+      meta,
+      state,
+      detail,
+      command,
+      action: { label: 'Ver Auditoría', tab: 'doctor', mode: 'doctor' }
+    }
+  };
+}
+
+function computeOriginStage({ git, branch, upstream }) {
+  let state = 'ok';
+  let meta = 'sincronizado';
+  let edgeLabel = '';
+  let detail = 'Rama sincronizada con el remoto.';
+  let command = null;
+
+  if (!git.originUrl) {
+    state = 'warn';
+    meta = 'sin remoto';
+    edgeLabel = 'sin origin';
+    detail = 'No hay remoto "origin" configurado.';
+  } else if (!upstream) {
+    state = 'warn';
+    meta = 'sin upstream';
+    edgeLabel = 'push -u';
+    detail = `La rama "${branch}" aún no tiene upstream remoto.`;
+    command = `git push -u origin ${branch}`;
+  } else if (upstream.ahead > 0 || upstream.behind > 0) {
+    state = 'warn';
+    const parts = [];
+    if (upstream.ahead > 0) parts.push(`+${upstream.ahead}`);
+    if (upstream.behind > 0) parts.push(`-${upstream.behind}`);
+    meta = parts.join(' / ');
+    edgeLabel = meta;
+    detail = `Diferencia con remoto: +${upstream.ahead} por subir, -${upstream.behind} por bajar.`;
+    command = upstream.ahead > 0 ? `git push origin ${branch}` : null;
+  }
+
+  return {
+    state,
+    edgeLabel,
+    node: {
+      id: 'origin-branch',
+      label: git.originUrl ? `origin/${branch}` : 'origin',
+      meta,
+      state,
+      detail,
+      command,
+      action: { label: 'Abrir Push', tab: 'guide', step: 'push' }
+    }
+  };
+}
+
+function computePrStage({ cwd, baseBranch, divergence }) {
+  let state = 'idle';
+  let meta = 'sin cambios';
+  let edgeLabel = '';
+
+  if (divergence.comparable && baseBranch === 'main') {
+    if (divergence.leftAhead > 0) {
+      state = 'active';
+      meta = `+${pluralizeCommits(divergence.leftAhead)}`;
+      edgeLabel = `+${divergence.leftAhead}`;
+    } else {
+      meta = 'al día';
+    }
+  } else if (baseBranch === 'dev') {
+    const aheadRes = runGitReadOnly(cwd, ['rev-list', '--count', 'dev..HEAD']);
+    const count = aheadRes.ok ? (Number.parseInt(aheadRes.stdout || '0', 10) || 0) : 0;
+    if (count > 0) {
+      state = 'active';
+      meta = `+${pluralizeCommits(count)}`;
+      edgeLabel = `+${count}`;
+    }
+  }
+
+  const isActive = state === 'active';
+  return {
+    state,
+    edgeLabel,
+    node: {
+      id: 'pr',
+      label: `PR → ${baseBranch}`,
+      meta,
+      state,
+      detail: isActive
+        ? `Hay commits listos para Pull Request hacia "${baseBranch}".`
+        : `No hay commits nuevos pendientes para "${baseBranch}".`,
+      command: isActive ? `swf guide pr --base ${baseBranch}` : null,
+      action: { label: 'Abrir PR', tab: 'guide', step: 'pr' }
+    }
+  };
+}
+
+function computeMainStage({ git, divergence }) {
+  const mainBehindDev = divergence.comparable && divergence.rightAhead > 0;
+  let meta = git.hasMain ? 'presente' : 'sin main';
+  if (mainBehindDev) {
+    meta = `+${divergence.rightAhead} sin merge`;
+  } else if (divergence.comparable) {
+    meta = 'alineada';
+  }
+
+  return {
+    mainBehindDev,
+    node: {
+      id: 'main',
+      label: 'main (prod)',
+      meta,
+      state: mainBehindDev ? 'warn' : 'ok',
+      detail: mainBehindDev
+        ? `"main" tiene ${divergence.rightAhead} commit(s) que no están en "dev". Ejecuta back-merge.`
+        : 'Rama de producción alineada con desarrollo.',
+      command: mainBehindDev ? 'git merge main' : null,
+      action: { label: 'Pre-Release', tab: 'doctor', mode: 'release' }
+    }
+  };
+}
+
+function computeReleaseStage({ latestTag, packageVersion }) {
+  const normalizedTag = latestTag ? latestTag.replace(/^v/i, '') : null;
+  let state = 'ok';
+  let meta = packageVersion ? `pkg v${packageVersion}` : '';
+  let detail = `Versión alineada con el tag ${latestTag}.`;
+
+  if (!latestTag) {
+    state = packageVersion ? 'warn' : 'idle';
+    if (!meta) meta = 'sin versión';
+    detail = 'Aún no hay tags de versión en el repositorio.';
+  } else if (packageVersion && normalizedTag !== packageVersion) {
+    state = 'warn';
+    meta = `pkg v${packageVersion}`;
+    detail = `Último tag ${latestTag} difiere de package.json v${packageVersion}.`;
+  }
+
+  return {
+    state,
+    node: {
+      id: 'release',
+      label: latestTag || 'sin tag',
+      meta,
+      state,
+      detail,
+      command: 'swf release --check',
+      action: { label: 'Checklist Release', tab: 'doctor', mode: 'release' }
+    }
+  };
+}
+
+function selectActiveNodeId({ git, isProtected, upstream, wt, main, pr, release }) {
+  if (isProtected || !git.hasCommits) return 'branch';
+  if (wt.sensitiveCount > 0 || wt.fileCount > 0) return 'working-tree';
+  if (!git.originUrl || !upstream || upstream.ahead > 0 || upstream.behind > 0) {
+    return 'origin-branch';
+  }
+  if (main.mainBehindDev) return 'main';
+  if (pr.state === 'active') return 'pr';
+  if (release.state === 'warn') return 'release';
+  return 'branch';
+}
+
+function buildFlowEdges({ wt, origin, pr, main, divergence, latestTag, release }) {
+  let wtEdgeState = 'ok';
+  if (wt.state === 'danger') wtEdgeState = 'danger';
+  else if (wt.fileCount > 0) wtEdgeState = 'active';
+
+  let mainEdgeState = 'ok';
+  if (main.mainBehindDev) mainEdgeState = 'warn';
+  else if (pr.state === 'active') mainEdgeState = 'active';
+
+  return [
+    {
+      from: 'working-tree',
+      to: 'branch',
+      label: wt.fileCount > 0 ? `${wt.fileCount}` : '',
+      state: wtEdgeState
+    },
+    {
+      from: 'branch',
+      to: 'origin-branch',
+      label: origin.edgeLabel,
+      state: origin.state === 'warn' ? 'warn' : 'ok'
+    },
+    {
+      from: 'origin-branch',
+      to: 'pr',
+      label: pr.edgeLabel,
+      state: pr.state === 'active' ? 'active' : 'idle'
+    },
+    {
+      from: 'pr',
+      to: 'main',
+      label: main.mainBehindDev ? `-${divergence.rightAhead}` : '',
+      state: mainEdgeState
+    },
+    {
+      from: 'main',
+      to: 'release',
+      label: latestTag || '',
+      state: release.state
+    }
+  ];
 }
 
 export function buildGitFlowGraph(cwd) {
@@ -78,305 +403,32 @@ export function buildGitFlowGraph(cwd) {
   const packageVersion = typeof pkg?.version === 'string' ? pkg.version.trim() : null;
 
   if (!git.isRepo) {
-    const nodes = [
-      {
-        id: 'working-tree',
-        label: 'Working Tree',
-        meta: 'sin Git',
-        state: 'warn',
-        detail: 'La carpeta todavía no es un repositorio Git.',
-        action: { label: 'Ver estado', tab: 'graph' }
-      },
-      {
-        id: 'branch',
-        label: 'sin Git',
-        meta: 'inicializar',
-        state: 'danger',
-        detail: 'Ejecuta "swf init --init-git" para iniciar main y dev.',
-        command: 'swf init --init-git',
-        action: { label: 'Ver Auditoría', tab: 'doctor' }
-      },
-      {
-        id: 'origin-branch',
-        label: 'origin',
-        meta: 'sin remoto',
-        state: 'idle',
-        detail: 'Conecta un remoto en GitHub cuando el repo esté creado.',
-        action: { label: 'Ver Guía Git', tab: 'guide', step: 'push' }
-      },
-      {
-        id: 'pr',
-        label: 'PR → main',
-        meta: 'pendiente',
-        state: 'idle',
-        detail: 'Disponible una vez que el repositorio tenga ramas y remoto.',
-        action: { label: 'Ver Guía PR', tab: 'guide', step: 'pr' }
-      },
-      {
-        id: 'main',
-        label: 'main (prod)',
-        meta: 'N/A',
-        state: 'idle',
-        detail: 'Rama de producción protegida.',
-        action: { label: 'Pre-Release', tab: 'doctor', mode: 'release' }
-      },
-      {
-        id: 'release',
-        label: 'sin tag',
-        meta: packageVersion ? `pkg v${packageVersion}` : '',
-        state: 'idle',
-        detail: 'Sin tags publicados todavía.',
-        action: { label: 'Pre-Release', tab: 'doctor', mode: 'release' }
-      }
-    ];
-    return {
-      isRepo: false,
-      activeNodeId: 'branch',
-      nodes,
-      edges: [
-        { from: 'working-tree', to: 'branch', label: '', state: 'idle' },
-        { from: 'branch', to: 'origin-branch', label: '', state: 'idle' },
-        { from: 'origin-branch', to: 'pr', label: '', state: 'idle' },
-        { from: 'pr', to: 'main', label: '', state: 'idle' },
-        { from: 'main', to: 'release', label: '', state: 'idle' }
-      ],
-      commits: [],
-      latestTag: null,
-      packageVersion,
-      upstream: null
-    };
+    return buildNonRepoGraph(packageVersion);
   }
 
   const workingTree = inspectWorkingTree(cwd);
   const branch = git.currentBranch || 'DETACHED HEAD';
-  const isProtected = branch === 'main' || branch === 'master';
-  const baseBranch = inferBaseBranch(branch);
-  const upstream = git.hasCommits ? readUpstreamCounts(cwd) : null;
-  const divergence =
-    git.hasCommits && git.hasDev && git.hasMain
-      ? inspectBranchDivergence(cwd, 'dev', 'main')
-      : { comparable: false, leftRef: 'dev', rightRef: 'main', leftAhead: 0, rightAhead: 0 };
+  const isProtected = isProtectedBranch(branch);
+  const baseBranch = isProtected ? 'main' : resolvePrBaseBranch(git.currentBranch, git);
+  const upstream = git.hasCommits ? readUpstreamPair(cwd) : null;
+  const divergence = git.hasCommits && git.hasDev && git.hasMain
+    ? inspectBranchDivergence(cwd, 'dev', 'main')
+    : EMPTY_DIVERGENCE;
   const latestTag = git.hasCommits ? readLatestTag(cwd) : null;
-  const commits = git.hasCommits ? readRecentCommits(cwd, 12) : [];
+  const commits = git.hasCommits ? readGraphCommits(cwd, DEFAULT_GRAPH_COMMIT_LIMIT) : [];
 
-  const fileCount = workingTree.files.length;
-  const sensitiveCount = workingTree.sensitiveFiles.length;
-  const wtState = sensitiveCount > 0 ? 'danger' : fileCount > 0 ? 'warn' : 'ok';
-  const wtMeta = sensitiveCount > 0
-    ? `${sensitiveCount} sensible(s)`
-    : fileCount > 0
-      ? `${fileCount} cambio${fileCount === 1 ? '' : 's'}`
-      : 'limpio';
-
-  const branchState = isProtected || !git.currentBranch
-    ? 'danger'
-    : !git.hasCommits
-      ? 'warn'
-      : fileCount > 0
-        ? 'active'
-        : 'ok';
-  const branchMeta = !git.hasCommits
-    ? '0 commits'
-    : isProtected
-      ? 'protegida'
-      : git.currentBranch
-        ? 'activa'
-        : 'detached';
-
-  let originState = 'ok';
-  let originMeta = 'sincronizado';
-  let originEdgeLabel = '';
-  if (!git.originUrl) {
-    originState = 'warn';
-    originMeta = 'sin remoto';
-    originEdgeLabel = 'sin origin';
-  } else if (!upstream) {
-    originState = 'warn';
-    originMeta = 'sin upstream';
-    originEdgeLabel = 'push -u';
-  } else if (upstream.ahead > 0 || upstream.behind > 0) {
-    originState = 'warn';
-    const parts = [];
-    if (upstream.ahead > 0) parts.push(`+${upstream.ahead}`);
-    if (upstream.behind > 0) parts.push(`-${upstream.behind}`);
-    originMeta = parts.join(' / ');
-    originEdgeLabel = originMeta;
-  }
-
-  let prState = 'idle';
-  let prMeta = 'sin cambios';
-  let prEdgeLabel = '';
-  if (divergence.comparable && baseBranch === 'main') {
-    if (divergence.leftAhead > 0) {
-      prState = 'active';
-      prMeta = `+${divergence.leftAhead} commit${divergence.leftAhead === 1 ? '' : 's'}`;
-      prEdgeLabel = `+${divergence.leftAhead}`;
-    } else {
-      prMeta = 'al día';
-    }
-  } else if (baseBranch === 'dev') {
-    const branchAheadDev = runGitReadOnly(cwd, ['rev-list', '--count', 'dev..HEAD']);
-    const count = Number.parseInt(branchAheadDev || '0', 10) || 0;
-    if (count > 0) {
-      prState = 'active';
-      prMeta = `+${count} commit${count === 1 ? '' : 's'}`;
-      prEdgeLabel = `+${count}`;
-    }
-  }
-
-  const mainBehindDev = divergence.comparable && divergence.rightAhead > 0;
-  const mainState = mainBehindDev ? 'warn' : 'ok';
-  const mainMeta = mainBehindDev
-    ? `+${divergence.rightAhead} sin merge`
-    : divergence.comparable
-      ? 'alineada'
-      : git.hasMain
-        ? 'presente'
-        : 'sin main';
-
-  const normalizedTag = latestTag ? latestTag.replace(/^v/i, '') : null;
-  let releaseState = 'ok';
-  let releaseMeta = packageVersion ? `pkg v${packageVersion}` : '';
-  if (!latestTag) {
-    releaseState = packageVersion ? 'warn' : 'idle';
-    if (!releaseMeta) releaseMeta = 'sin versión';
-  } else if (packageVersion && normalizedTag !== packageVersion) {
-    releaseState = 'warn';
-    releaseMeta = `pkg v${packageVersion}`;
-  }
-
-  let activeNodeId = 'branch';
-  if (isProtected || !git.hasCommits) {
-    activeNodeId = 'branch';
-  } else if (sensitiveCount > 0 || fileCount > 0) {
-    activeNodeId = 'working-tree';
-  } else if (!git.originUrl || !upstream || upstream.ahead > 0 || upstream.behind > 0) {
-    activeNodeId = 'origin-branch';
-  } else if (mainBehindDev) {
-    activeNodeId = 'main';
-  } else if (prState === 'active') {
-    activeNodeId = 'pr';
-  } else if (releaseState === 'warn') {
-    activeNodeId = 'release';
-  }
-
-  const nodes = [
-    {
-      id: 'working-tree',
-      label: 'Working Tree',
-      meta: wtMeta,
-      state: wtState,
-      detail: sensitiveCount > 0
-        ? `Atención: ${sensitiveCount} archivo(s) sensible(s) detectado(s). Exclúyelos antes de hacer commit.`
-        : fileCount > 0
-          ? `${fileCount} archivo(s) pendiente(s) de stage/commit.`
-          : 'No hay cambios locales sin commitear.',
-      command: fileCount > 0 ? 'swf guide commit' : null,
-      action: { label: 'Abrir Commit', tab: 'guide', step: 'commit' }
-    },
-    {
-      id: 'branch',
-      label: branch,
-      meta: branchMeta,
-      state: branchState,
-      detail: isProtected
-        ? `Estás en la rama protegida "${branch}". Cambia a "dev" antes de editar.`
-        : !git.hasCommits
-          ? 'Crea el commit inicial antes de ramificar "dev".'
-          : `Rama de trabajo actual: "${branch}".`,
-      command: isProtected ? (git.hasDev ? 'git switch dev' : 'git switch -c dev') : null,
-      action: { label: 'Ver Auditoría', tab: 'doctor', mode: 'doctor' }
-    },
-    {
-      id: 'origin-branch',
-      label: git.originUrl ? `origin/${branch}` : 'origin',
-      meta: originMeta,
-      state: originState,
-      detail: !git.originUrl
-        ? 'No hay remoto "origin" configurado.'
-        : !upstream
-          ? `La rama "${branch}" aún no tiene upstream remoto.`
-          : upstream.ahead > 0 || upstream.behind > 0
-            ? `Diferencia con remoto: +${upstream.ahead} por subir, -${upstream.behind} por bajar.`
-            : 'Rama sincronizada con el remoto.',
-      command: upstream && upstream.ahead > 0 ? `git push origin ${branch}` : (!upstream && git.originUrl ? `git push -u origin ${branch}` : null),
-      action: { label: 'Abrir Push', tab: 'guide', step: 'push' }
-    },
-    {
-      id: 'pr',
-      label: `PR → ${baseBranch}`,
-      meta: prMeta,
-      state: prState,
-      detail: prState === 'active'
-        ? `Hay commits listos para Pull Request hacia "${baseBranch}".`
-        : `No hay commits nuevos pendientes para "${baseBranch}".`,
-      command: prState === 'active' ? `swf guide pr --base ${baseBranch}` : null,
-      action: { label: 'Abrir PR', tab: 'guide', step: 'pr' }
-    },
-    {
-      id: 'main',
-      label: 'main (prod)',
-      meta: mainMeta,
-      state: mainState,
-      detail: mainBehindDev
-        ? `"main" tiene ${divergence.rightAhead} commit(s) que no están en "dev". Ejecuta back-merge.`
-        : 'Rama de producción alineada con desarrollo.',
-      command: mainBehindDev ? 'git merge main' : null,
-      action: { label: 'Pre-Release', tab: 'doctor', mode: 'release' }
-    },
-    {
-      id: 'release',
-      label: latestTag || 'sin tag',
-      meta: releaseMeta,
-      state: releaseState,
-      detail: !latestTag
-        ? 'Aún no hay tags de versión en el repositorio.'
-        : packageVersion && normalizedTag !== packageVersion
-          ? `Último tag ${latestTag} difiere de package.json v${packageVersion}.`
-          : `Versión alineada con el tag ${latestTag}.`,
-      command: 'swf release --check',
-      action: { label: 'Checklist Release', tab: 'doctor', mode: 'release' }
-    }
-  ];
-
-  const edges = [
-    {
-      from: 'working-tree',
-      to: 'branch',
-      label: fileCount > 0 ? `${fileCount}` : '',
-      state: wtState === 'danger' ? 'danger' : fileCount > 0 ? 'active' : 'ok'
-    },
-    {
-      from: 'branch',
-      to: 'origin-branch',
-      label: originEdgeLabel,
-      state: originState === 'warn' ? 'warn' : 'ok'
-    },
-    {
-      from: 'origin-branch',
-      to: 'pr',
-      label: prEdgeLabel,
-      state: prState === 'active' ? 'active' : 'idle'
-    },
-    {
-      from: 'pr',
-      to: 'main',
-      label: mainBehindDev ? `-${divergence.rightAhead}` : '',
-      state: mainBehindDev ? 'warn' : prState === 'active' ? 'active' : 'ok'
-    },
-    {
-      from: 'main',
-      to: 'release',
-      label: latestTag || '',
-      state: releaseState
-    }
-  ];
+  const wt = computeWorkingTreeStage(workingTree);
+  const branchStage = computeBranchStage({ git, branch, isProtected, fileCount: wt.fileCount });
+  const origin = computeOriginStage({ git, branch, upstream });
+  const pr = computePrStage({ cwd, baseBranch, divergence });
+  const main = computeMainStage({ git, divergence });
+  const release = computeReleaseStage({ latestTag, packageVersion });
 
   return {
     isRepo: true,
-    activeNodeId,
-    nodes,
-    edges,
+    activeNodeId: selectActiveNodeId({ git, isProtected, upstream, wt, main, pr, release }),
+    nodes: [wt.node, branchStage.node, origin.node, pr.node, main.node, release.node],
+    edges: buildFlowEdges({ wt, origin, pr, main, divergence, latestTag, release }),
     commits,
     latestTag,
     packageVersion,

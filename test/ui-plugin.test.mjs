@@ -84,8 +84,12 @@ async function startStandaloneSidecar(home) {
     rl.close();
     proc.kill('SIGTERM');
     await new Promise((resolve) => {
-      proc.once('exit', () => resolve());
-      setTimeout(resolve, 1500);
+      const killTimer = setTimeout(resolve, 1500);
+      killTimer.unref();
+      proc.once('exit', () => {
+        clearTimeout(killTimer);
+        resolve();
+      });
     });
   };
   return { baseUrl, stop };
@@ -101,7 +105,7 @@ test('swf ui install (con reinstalación in-place), status y uninstall gestionan
 
     const pluginDir = path.join(home, '.gemini', 'config', 'plugins', 'skill-workflow');
     const sidecarDir = path.join(pluginDir, 'sidecars', 'swf_panel');
-    for (const file of ['sidecar.json', 'package.json', 'main.mjs', 'server-core.mjs', 'index.html', 'styles.css', 'app.js']) {
+    for (const file of ['sidecar.json', 'package.json', 'main.mjs', 'server-core.mjs', 'index.html', 'styles.css', 'app.js', 'client/views/graph.js', 'server/payloads.mjs']) {
       assert.equal(fs.existsSync(path.join(sidecarDir, file)), true, `falta ${file}`);
     }
     assert.equal(fs.existsSync(path.join(pluginDir, 'runtime', 'src', 'git-graph.mjs')), true);
@@ -205,6 +209,28 @@ test('sidecar HTTP standalone sirve assets, /api/state con etag, rutas de lectur
     assert.equal(cssRes.status, 200);
     const jsRes = await fetch(`${srv.baseUrl}/app.js`);
     assert.equal(jsRes.status, 200);
+    const clientModRes = await fetch(`${srv.baseUrl}/client/views/graph.js`);
+    assert.equal(clientModRes.status, 200);
+    assert.match(clientModRes.headers.get('content-type') || '', /javascript/);
+
+    const traversalRes = await fetch(`${srv.baseUrl}/client/../../package.json`);
+    assert.equal(traversalRes.status, 404);
+
+    // Malformed and oversized JSON body handling [B-9]
+    const badJsonRes = await fetch(`${srv.baseUrl}/api/git-guide`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{invalid-json'
+    });
+    assert.equal(badJsonRes.status, 400);
+
+    const hugeBody = JSON.stringify({ data: 'x'.repeat(1024 * 1024 + 64) });
+    const hugeRes = await fetch(`${srv.baseUrl}/api/git-guide`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: hugeBody
+    });
+    assert.equal(hugeRes.status, 413);
 
     const stRes = await fetch(`${srv.baseUrl}/api/state?cwd=${encodeURIComponent(devRepo)}`);
     assert.equal(stRes.status, 200);

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { WIKI_MAX_BYTES, WIKI_MAX_LINES, WIKI_REPO_DIR } from '../constants.mjs';
 import { normalizeLf } from '../templates.mjs';
 import { splitFrontmatter } from './frontmatter.mjs';
+import { stripHtmlComments } from './markdown.mjs';
 
 const TRUNCATION_NOTICE = '\n... (truncado; ejecuta "swf wiki lint")';
 
@@ -14,12 +15,22 @@ export function escapeXmlAttr(value) {
     .replace(/>/g, '&gt;');
 }
 
+function emptyCompactIndex({ exists = false, unseeded = false } = {}) {
+  return {
+    exists,
+    unseeded,
+    content: '',
+    lines: 0,
+    bytes: 0,
+    truncated: false
+  };
+}
+
 function truncateUtf8ToBytes(str, maxBytes) {
   if (Buffer.byteLength(str, 'utf8') <= maxBytes) return str;
-  const chars = Array.from(str);
   let out = '';
   let used = 0;
-  for (const ch of chars) {
+  for (const ch of Array.from(str)) {
     const size = Buffer.byteLength(ch, 'utf8');
     if (used + size > maxBytes) break;
     out += ch;
@@ -28,69 +39,7 @@ function truncateUtf8ToBytes(str, maxBytes) {
   return out;
 }
 
-export function extractCompactIndex(indexPath) {
-  if (!indexPath || !fs.existsSync(indexPath)) {
-    return {
-      exists: false,
-      unseeded: false,
-      content: '',
-      lines: 0,
-      bytes: 0,
-      truncated: false
-    };
-  }
-
-  let raw;
-  try {
-    raw = normalizeLf(fs.readFileSync(indexPath, 'utf8'));
-  } catch {
-    return {
-      exists: false,
-      unseeded: false,
-      content: '',
-      lines: 0,
-      bytes: 0,
-      truncated: false
-    };
-  }
-
-  const { data, body } = splitFrontmatter(raw);
-  if (data.status === 'unseeded') {
-    return {
-      exists: true,
-      unseeded: true,
-      content: '',
-      lines: 0,
-      bytes: 0,
-      truncated: false
-    };
-  }
-
-  const cleaned = body.replace(/<!--[\s\S]*?-->/g, '').trim();
-  if (!cleaned) {
-    return {
-      exists: true,
-      unseeded: false,
-      content: '',
-      lines: 0,
-      bytes: 0,
-      truncated: false
-    };
-  }
-
-  const allLines = cleaned.split('\n');
-  const fullBytes = Buffer.byteLength(cleaned, 'utf8');
-  if (allLines.length <= WIKI_MAX_LINES && fullBytes <= WIKI_MAX_BYTES) {
-    return {
-      exists: true,
-      unseeded: false,
-      content: cleaned,
-      lines: allLines.length,
-      bytes: fullBytes,
-      truncated: false
-    };
-  }
-
+function truncateIndexToBudget(allLines) {
   const noticeBytes = Buffer.byteLength(TRUNCATION_NOTICE, 'utf8');
   const maxContentLines = Math.max(0, WIKI_MAX_LINES - 1);
   const maxContentBytes = Math.max(0, WIKI_MAX_BYTES - noticeBytes);
@@ -119,6 +68,47 @@ export function extractCompactIndex(indexPath) {
     bytes: Buffer.byteLength(content, 'utf8'),
     truncated: true
   };
+}
+
+export function extractCompactIndex(indexPath) {
+  if (!indexPath) {
+    return emptyCompactIndex();
+  }
+
+  let raw;
+  try {
+    raw = normalizeLf(fs.readFileSync(indexPath, 'utf8'));
+  } catch (err) {
+    if (err?.code === 'ENOENT') {
+      return emptyCompactIndex();
+    }
+    return emptyCompactIndex();
+  }
+
+  const { data, body } = splitFrontmatter(raw);
+  if (data.status === 'unseeded') {
+    return emptyCompactIndex({ exists: true, unseeded: true });
+  }
+
+  const cleaned = stripHtmlComments(body).trim();
+  if (!cleaned) {
+    return emptyCompactIndex({ exists: true });
+  }
+
+  const allLines = cleaned.split('\n');
+  const fullBytes = Buffer.byteLength(cleaned, 'utf8');
+  if (allLines.length <= WIKI_MAX_LINES && fullBytes <= WIKI_MAX_BYTES) {
+    return {
+      exists: true,
+      unseeded: false,
+      content: cleaned,
+      lines: allLines.length,
+      bytes: fullBytes,
+      truncated: false
+    };
+  }
+
+  return truncateIndexToBudget(allLines);
 }
 
 export function formatWikiContextBlock(resolved, compact) {

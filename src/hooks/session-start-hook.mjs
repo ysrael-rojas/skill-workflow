@@ -9,13 +9,40 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
-const FETCH_TIMEOUT_MS = 2000;
-const PLACEHOLDER_OWNER = '<tu-usuario>';
+// ---------------------------------------------------------------------------
+// 1. Constants & Paths
+// ---------------------------------------------------------------------------
+const DEFAULT_REPO = 'ysrael-rojas/skill-workflow';
+const MAX_RECENT_WORKSPACES = 15;
+const MAX_CONVERSATIONS = 50;
+const PROTECTED_BRANCHES = new Set(['main', 'master']);
 const WIKI_MAX_LINES = 40;
 const WIKI_MAX_BYTES = 2560;
 const WIKI_REPO_DIR = 'docs/wiki';
 const WIKI_TRUNCATION_NOTICE = '\n... (truncado; ejecuta "swf wiki lint")';
+const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const FETCH_TIMEOUT_MS = 2000;
+const PLACEHOLDER_OWNER = '<tu-usuario>';
+
+function getHookPaths(homeDir, cwd) {
+  const stateDir = path.join(homeDir, '.skill-workflow');
+  return {
+    stateDir,
+    metaJson: path.join(stateDir, 'meta.json'),
+    updateCacheJson: path.join(stateDir, 'update-check.json'),
+    activeWorkspacesJson: path.join(stateDir, 'active-workspaces.json'),
+    wikisRegistryJson: path.join(stateDir, 'wikis', 'registry.json'),
+    pluginRoot: path.join(homeDir, '.gemini', 'config', 'plugins', 'skill-workflow'),
+    projectManifestJson: path.join(cwd, '.agents', 'skill-workflow.json')
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 2. Safe I/O
+// ---------------------------------------------------------------------------
+function isPlainObject(value) {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
 
 function readStdinSync() {
   try {
@@ -27,13 +54,44 @@ function readStdinSync() {
 
 function readJsonSafe(filePath) {
   try {
-    if (!fs.existsSync(filePath)) return null;
     return JSON.parse(fs.readFileSync(filePath, 'utf8'));
   } catch {
     return null;
   }
 }
 
+function writeJsonAtomicSafe(filePath, data) {
+  const dir = path.dirname(filePath);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmpPath = `${filePath}.${process.pid}.${Math.random().toString(16).slice(2, 8)}.tmp`;
+  fs.writeFileSync(tmpPath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+  try {
+    fs.renameSync(tmpPath, filePath);
+  } catch (err) {
+    try {
+      fs.unlinkSync(tmpPath);
+    } catch {
+      // Ignore temp cleanup failure after rename error.
+    }
+    throw err;
+  }
+}
+
+function runGitQuiet(cwd, args) {
+  try {
+    return execFileSync('git', args, {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe']
+    }).trim();
+  } catch {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 3. Semver & Update Check
+// ---------------------------------------------------------------------------
 function parseSemver(version) {
   const cleaned = String(version || '0.0.0')
     .trim()
@@ -43,10 +101,7 @@ function parseSemver(version) {
   const dashIdx = cleaned.indexOf('-');
   const coreStr = dashIdx === -1 ? cleaned : cleaned.slice(0, dashIdx);
   const preStr = dashIdx === -1 ? '' : cleaned.slice(dashIdx + 1);
-
-  const coreParts = coreStr
-    .split('.')
-    .map((part) => Number.parseInt(part, 10) || 0);
+  const coreParts = coreStr.split('.').map((part) => Number.parseInt(part, 10) || 0);
 
   return {
     major: coreParts[0] || 0,
@@ -56,10 +111,32 @@ function parseSemver(version) {
   };
 }
 
+function comparePrereleaseSegments(aPre, bPre) {
+  if (aPre.length === 0 && bPre.length === 0) return 0;
+  if (aPre.length === 0) return 1;
+  if (bPre.length === 0) return -1;
+
+  const minLen = Math.min(aPre.length, bPre.length);
+  for (let i = 0; i < minLen; i += 1) {
+    if (aPre[i] === bPre[i]) continue;
+    const aIsNum = /^\d+$/.test(aPre[i]);
+    const bIsNum = /^\d+$/.test(bPre[i]);
+    if (aIsNum && bIsNum) {
+      return Number(aPre[i]) > Number(bPre[i]) ? 1 : -1;
+    }
+    if (aIsNum !== bIsNum) {
+      return aIsNum ? -1 : 1;
+    }
+    return aPre[i] < bPre[i] ? -1 : 1;
+  }
+
+  if (aPre.length === bPre.length) return 0;
+  return aPre.length > bPre.length ? 1 : -1;
+}
+
 function compareSemver(a, b) {
   const pa = parseSemver(a);
   const pb = parseSemver(b);
-
   const coreDiff =
     pa.major !== pb.major
       ? pa.major - pb.major
@@ -70,61 +147,33 @@ function compareSemver(a, b) {
   if (coreDiff !== 0) {
     return coreDiff > 0 ? 1 : -1;
   }
-
-  const aPre = pa.prerelease;
-  const bPre = pb.prerelease;
-
-  if (aPre.length === 0 && bPre.length === 0) return 0;
-  if (aPre.length === 0) return 1;
-  if (bPre.length === 0) return -1;
-
-  const minLen = Math.min(aPre.length, bPre.length);
-  for (let i = 0; i < minLen; i += 1) {
-    const ai = aPre[i];
-    const bi = bPre[i];
-    if (ai === bi) continue;
-
-    const aIsNum = /^\d+$/.test(ai);
-    const bIsNum = /^\d+$/.test(bi);
-
-    if (aIsNum && bIsNum) {
-      const diff = Number(ai) - Number(bi);
-      if (diff !== 0) return diff > 0 ? 1 : -1;
-    } else if (aIsNum !== bIsNum) {
-      return aIsNum ? -1 : 1;
-    } else {
-      return ai < bi ? -1 : 1;
-    }
-  }
-
-  if (aPre.length === bPre.length) return 0;
-  return aPre.length > bPre.length ? 1 : -1;
+  return comparePrereleaseSegments(pa.prerelease, pb.prerelease);
 }
 
 function isPlaceholderRepo(repo) {
   return !repo || repo.includes(PLACEHOLDER_OWNER) || !repo.includes('/');
 }
 
-async function resolveRemoteVersion(homeDir, repo) {
+function getCachedRemoteVersion(cache, repo, now) {
+  if (!isPlainObject(cache) || cache.repo !== repo || typeof cache.latestVersion !== 'string') {
+    return { fresh: false, version: null };
+  }
+  const fresh = typeof cache.checkedAt === 'number' && now - cache.checkedAt < CACHE_TTL_MS;
+  return { fresh, version: cache.latestVersion };
+}
+
+async function resolveRemoteVersion(paths, repo) {
   if (isPlaceholderRepo(repo)) return null;
 
-  const stateDir = path.join(homeDir, '.skill-workflow');
-  const cachePath = path.join(stateDir, 'update-check.json');
-  const cache = readJsonSafe(cachePath);
+  const cache = readJsonSafe(paths.updateCacheJson);
   const now = Date.now();
-
-  if (
-    cache &&
-    cache.repo === repo &&
-    typeof cache.checkedAt === 'number' &&
-    now - cache.checkedAt < CACHE_TTL_MS &&
-    typeof cache.latestVersion === 'string'
-  ) {
-    return cache.latestVersion;
+  const cached = getCachedRemoteVersion(cache, repo, now);
+  if (cached.fresh) {
+    return cached.version;
   }
 
   if (process.env.SKILL_WORKFLOW_SKIP_NETWORK === '1' || typeof globalThis.fetch !== 'function') {
-    return cache && cache.repo === repo ? cache.latestVersion || null : null;
+    return cached.version;
   }
 
   try {
@@ -136,7 +185,7 @@ async function resolveRemoteVersion(homeDir, repo) {
         : undefined
     });
     if (!response || !response.ok) {
-      return cache && cache.repo === repo ? cache.latestVersion || null : null;
+      return cached.version;
     }
     const pkg = await response.json();
     if (!pkg || typeof pkg.version !== 'string') {
@@ -144,76 +193,19 @@ async function resolveRemoteVersion(homeDir, repo) {
     }
     const latestVersion = pkg.version.trim();
     try {
-      fs.mkdirSync(stateDir, { recursive: true });
-      fs.writeFileSync(
-        cachePath,
-        JSON.stringify({ repo, latestVersion, checkedAt: now }, null, 2) + '\n',
-        'utf8'
-      );
+      writeJsonAtomicSafe(paths.updateCacheJson, { repo, latestVersion, checkedAt: now });
     } catch {
-      // Ignorar fallo de escritura en caché
+      // Ignore cache write errors in read-only environments.
     }
     return latestVersion;
   } catch {
-    return cache && cache.repo === repo ? cache.latestVersion || null : null;
+    return cached.version;
   }
 }
 
-function inspectGitQuick(cwd) {
-  try {
-    const inside = execFileSync('git', ['rev-parse', '--is-inside-work-tree'], {
-      cwd,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe']
-    }).trim();
-    if (inside !== 'true') {
-      return { isRepo: false, hasOrigin: false, branch: null };
-    }
-  } catch {
-    return { isRepo: false, hasOrigin: false, branch: null };
-  }
-
-  let branch = null;
-  try {
-    branch = execFileSync('git', ['branch', '--show-current'], {
-      cwd,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe']
-    }).trim() || null;
-  } catch {
-    branch = null;
-  }
-
-  let hasOrigin = false;
-  try {
-    const origin = execFileSync('git', ['remote', 'get-url', 'origin'], {
-      cwd,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe']
-    }).trim();
-    hasOrigin = origin.length > 0;
-  } catch {
-    hasOrigin = false;
-  }
-
-  return { isRepo: true, hasOrigin, branch };
-}
-
-function usesSkillWorkflow(cwd, projectManifest) {
-  if (projectManifest) return true;
-  if (fs.existsSync(path.join(cwd, '.agents', 'rules', 'contract.md'))) return true;
-  const agentsPath = path.join(cwd, 'AGENTS.md');
-  if (fs.existsSync(agentsPath)) {
-    try {
-      const content = fs.readFileSync(agentsPath, 'utf8');
-      if (content.includes('skill-workflow')) return true;
-    } catch {
-      return false;
-    }
-  }
-  return false;
-}
-
+// ---------------------------------------------------------------------------
+// 4. Canonical Path & Wiki Mirror
+// ---------------------------------------------------------------------------
 // Mantener una copia idéntica en src/wiki/registry.mjs (hook autocontenido sin imports relativos).
 function canonicalizeProjectPath(dirPath) {
   if (!dirPath || typeof dirPath !== 'string') return '';
@@ -255,20 +247,16 @@ function canonicalizeProjectPath(dirPath) {
 }
 
 function getParentDirCanonical(dir) {
-  if (!dir) return dir;
-  if (dir === '/' || /^[a-zA-Z]:\/$/.test(dir)) {
+  if (!dir || dir === '/' || /^[a-zA-Z]:\/$/.test(dir)) {
     return dir;
   }
   const parent = path.posix.dirname(dir);
-  if (/^[a-zA-Z]:$/.test(parent)) {
-    return `${parent}/`;
-  }
-  return parent;
+  return /^[a-zA-Z]:$/.test(parent) ? `${parent}/` : parent;
 }
 
 function findRegistryEntryForDir(cwd, registry) {
   const projects = registry?.projects;
-  if (!projects || typeof projects !== 'object' || Array.isArray(projects)) return null;
+  if (!isPlainObject(projects)) return null;
 
   let current = canonicalizeProjectPath(cwd);
   if (!current) return null;
@@ -276,7 +264,7 @@ function findRegistryEntryForDir(cwd, registry) {
   const visited = new Set();
   while (current && !visited.has(current)) {
     visited.add(current);
-    if (Object.prototype.hasOwnProperty.call(projects, current)) {
+    if (Object.hasOwn(projects, current)) {
       return { key: current, entry: projects[current] };
     }
     const parent = getParentDirCanonical(current);
@@ -286,7 +274,7 @@ function findRegistryEntryForDir(cwd, registry) {
   return null;
 }
 
-function isContainedInside(parentCanonical, childCanonical) {
+function isContainedInside(childCanonical, parentCanonical) {
   if (!parentCanonical || !childCanonical) return false;
   if (parentCanonical.endsWith('/')) {
     return childCanonical.startsWith(parentCanonical) && childCanonical.length > parentCanonical.length;
@@ -297,21 +285,21 @@ function isContainedInside(parentCanonical, childCanonical) {
 function resolveContainedRepoDir(cwd, relPath = WIKI_REPO_DIR) {
   if (!relPath || typeof relPath !== 'string') return null;
   const trimmed = relPath.trim();
-  if (!trimmed) return null;
-  if (path.isAbsolute(trimmed) || /^[a-zA-Z]:/.test(trimmed) || /^\\\\/.test(trimmed)) {
+  if (!trimmed || path.isAbsolute(trimmed) || /^[a-zA-Z]:/.test(trimmed) || /^\\\\/.test(trimmed)) {
     return null;
   }
   const normalizedRel = trimmed.replace(/\\/g, '/').replace(/\/+$/, '');
-  if (!normalizedRel) return null;
+  const segments = normalizedRel.split('/');
+  if (!normalizedRel || segments.some((s) => s === '..' || s === '')) {
+    return null;
+  }
   const rootAbs = path.resolve(cwd);
   const absDir = path.resolve(rootAbs, normalizedRel);
   const rel = path.relative(rootAbs, absDir).replace(/\\/g, '/');
   if (!rel || rel === '..' || rel.startsWith('../') || path.isAbsolute(rel)) {
     return null;
   }
-  const canonicalRoot = canonicalizeProjectPath(rootAbs);
-  const canonicalTarget = canonicalizeProjectPath(absDir);
-  if (!isContainedInside(canonicalRoot, canonicalTarget)) {
+  if (!isContainedInside(canonicalizeProjectPath(absDir), canonicalizeProjectPath(rootAbs))) {
     return null;
   }
   return absDir;
@@ -351,17 +339,18 @@ function parseYamlMini(yamlText) {
     }
 
     const kvMatch = line.match(/^([A-Za-z0-9_-]+):\s*(.*)$/);
-    if (kvMatch) {
-      const key = kvMatch[1];
-      const val = kvMatch[2].trim();
-      if (val === '[]' || val === '') {
-        data[key] = [];
-        currentListKey = key;
-      } else {
-        data[key] = unquoteScalar(val);
-        currentListKey = null;
-      }
+    if (!kvMatch) {
+      currentListKey = null;
+      continue;
+    }
+
+    const key = kvMatch[1];
+    const val = kvMatch[2].trim();
+    if (val === '[]' || val === '') {
+      data[key] = [];
+      currentListKey = key;
     } else {
+      data[key] = unquoteScalar(val);
       currentListKey = null;
     }
   }
@@ -385,10 +374,9 @@ function splitFrontmatter(text) {
 
 function truncateUtf8ToBytes(str, maxBytes) {
   if (Buffer.byteLength(str, 'utf8') <= maxBytes) return str;
-  const chars = Array.from(str);
   let out = '';
   let used = 0;
-  for (const ch of chars) {
+  for (const ch of Array.from(str)) {
     const size = Buffer.byteLength(ch, 'utf8');
     if (used + size > maxBytes) break;
     out += ch;
@@ -398,7 +386,7 @@ function truncateUtf8ToBytes(str, maxBytes) {
 }
 
 function extractCompactIndex(indexPath) {
-  if (!indexPath || !fs.existsSync(indexPath)) {
+  if (!indexPath) {
     return { exists: false, unseeded: false, content: '' };
   }
   let raw;
@@ -419,17 +407,15 @@ function extractCompactIndex(indexPath) {
   }
 
   const allLines = cleaned.split('\n');
-  const fullBytes = Buffer.byteLength(cleaned, 'utf8');
-  if (allLines.length <= WIKI_MAX_LINES && fullBytes <= WIKI_MAX_BYTES) {
+  if (allLines.length <= WIKI_MAX_LINES && Buffer.byteLength(cleaned, 'utf8') <= WIKI_MAX_BYTES) {
     return { exists: true, unseeded: false, content: cleaned };
   }
 
-  const noticeBytes = Buffer.byteLength(WIKI_TRUNCATION_NOTICE, 'utf8');
   const maxContentLines = Math.max(0, WIKI_MAX_LINES - 1);
-  const maxContentBytes = Math.max(0, WIKI_MAX_BYTES - noticeBytes);
-
+  const maxContentBytes = Math.max(0, WIKI_MAX_BYTES - Buffer.byteLength(WIKI_TRUNCATION_NOTICE, 'utf8'));
   const kept = [];
   let usedBytes = 0;
+
   for (const line of allLines) {
     if (kept.length >= maxContentLines) break;
     const prefix = kept.length > 0 ? 1 : 0;
@@ -442,12 +428,7 @@ function extractCompactIndex(indexPath) {
   if (kept.length === 0 && maxContentBytes > 0) {
     kept.push(truncateUtf8ToBytes(allLines[0], maxContentBytes));
   }
-
-  return {
-    exists: true,
-    unseeded: false,
-    content: `${kept.join('\n')}${WIKI_TRUNCATION_NOTICE}`
-  };
+  return { exists: true, unseeded: false, content: `${kept.join('\n')}${WIKI_TRUNCATION_NOTICE}` };
 }
 
 function escapeXmlAttr(value) {
@@ -480,37 +461,31 @@ function formatWikiBlock(mode, displayPath, compact) {
   ].join('\n');
 }
 
-function resolveWikiBlock(cwd, homeDir, projectManifest) {
+function resolveWikiBlock(cwd, paths, projectManifest) {
   if (projectManifest?.wiki?.enabled === false) {
     return '';
   }
 
-  const registryPath = path.join(homeDir, '.skill-workflow', 'wikis', 'registry.json');
-  const registry = readJsonSafe(registryPath);
-
+  const registry = readJsonSafe(paths.wikisRegistryJson);
   if (projectManifest?.wiki?.enabled === true && projectManifest?.wiki?.mode === 'repo') {
     const repoRelPath =
       typeof projectManifest?.wiki?.path === 'string' && projectManifest.wiki.path.trim()
         ? projectManifest.wiki.path.trim()
         : WIKI_REPO_DIR;
     const wikiDir = resolveContainedRepoDir(cwd, repoRelPath);
-    if (!wikiDir) {
-      return '';
-    }
+    if (!wikiDir) return '';
+
     const displayPath = path.relative(path.resolve(cwd), wikiDir).replace(/\\/g, '/');
     const canonicalCwd = canonicalizeProjectPath(cwd);
     const projects = registry?.projects;
-    const directEntry =
-      projects && typeof projects === 'object' && !Array.isArray(projects) &&
-      Object.prototype.hasOwnProperty.call(projects, canonicalCwd)
-        ? projects[canonicalCwd]
-        : null;
-    const trusted = directEntry?.mode === 'repo' && Boolean(directEntry?.trusted);
-    if (!trusted) {
+    const directEntry = isPlainObject(projects) && Object.hasOwn(projects, canonicalCwd)
+      ? projects[canonicalCwd]
+      : null;
+
+    if (directEntry?.mode !== 'repo' || !directEntry?.trusted) {
       return `[skill-workflow:wiki] Wiki repo detectada en ${displayPath} pero este proyecto aún no está aprobado localmente. Ejecuta "swf wiki on" o "swf wiki init" si confías en el repo.`;
     }
-    const compact = extractCompactIndex(path.join(wikiDir, 'index.md'));
-    return formatWikiBlock('repo', displayPath, compact);
+    return formatWikiBlock('repo', displayPath, extractCompactIndex(path.join(wikiDir, 'index.md')));
   }
 
   const match = findRegistryEntryForDir(cwd, registry);
@@ -518,117 +493,119 @@ function resolveWikiBlock(cwd, homeDir, projectManifest) {
     const wikiDir = typeof match.entry.wikiDir === 'string' && match.entry.wikiDir
       ? match.entry.wikiDir
       : null;
-    if (!wikiDir) {
-      return '';
-    }
-    const compact = extractCompactIndex(path.join(wikiDir, 'index.md'));
-    return formatWikiBlock('external', wikiDir, compact);
+    if (!wikiDir) return '';
+    return formatWikiBlock('external', wikiDir, extractCompactIndex(path.join(wikiDir, 'index.md')));
   }
 
   return '';
 }
 
-function hasAntigravityUiPlugin(homeDir) {
-  const pluginRoot = path.join(homeDir, '.gemini', 'config', 'plugins', 'skill-workflow');
+// ---------------------------------------------------------------------------
+// 5. Project Detection & Workspace Tracking
+// ---------------------------------------------------------------------------
+function inspectGitQuick(cwd) {
+  if (runGitQuiet(cwd, ['rev-parse', '--is-inside-work-tree']) !== 'true') {
+    return { isRepo: false, hasOrigin: false, branch: null };
+  }
+  const branch = runGitQuiet(cwd, ['branch', '--show-current']) || null;
+  const origin = runGitQuiet(cwd, ['remote', 'get-url', 'origin']);
+  return { isRepo: true, hasOrigin: Boolean(origin), branch };
+}
+
+function usesSkillWorkflow(cwd, projectManifest) {
+  if (projectManifest) return true;
+  if (fs.existsSync(path.join(cwd, '.agents', 'rules', 'contract.md'))) return true;
+  try {
+    return fs.readFileSync(path.join(cwd, 'AGENTS.md'), 'utf8').includes('skill-workflow');
+  } catch {
+    return false;
+  }
+}
+
+function hasAntigravityUiPlugin(paths) {
   return (
-    fs.existsSync(path.join(pluginRoot, 'plugin.json')) &&
-    fs.existsSync(path.join(pluginRoot, 'sidecars', 'swf_panel', 'sidecar.json'))
+    fs.existsSync(path.join(paths.pluginRoot, 'plugin.json')) &&
+    fs.existsSync(path.join(paths.pluginRoot, 'sidecars', 'swf_panel', 'sidecar.json'))
   );
 }
 
-function recordActiveWorkspace(homeDir, cwd, payload) {
-  if (!cwd || typeof cwd !== 'string') return;
+function resolveRealDirectory(dirPath) {
+  if (!dirPath || typeof dirPath !== 'string') return null;
+  if (!fs.existsSync(dirPath) || !fs.statSync(dirPath).isDirectory()) return null;
+  const absCwd = path.resolve(dirPath);
   try {
-    if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) return;
-    let absCwd = path.resolve(cwd);
-    try {
-      absCwd = fs.realpathSync(absCwd);
-    } catch {
-      // Mantener absCwd
-    }
-    const stateDir = path.join(homeDir, '.skill-workflow');
-    const filePath = path.join(stateDir, 'active-workspaces.json');
-    const existing = readJsonSafe(filePath);
+    return fs.realpathSync(absCwd);
+  } catch {
+    return absCwd;
+  }
+}
+
+function capConversationsMap(rawMap, convId, absCwd) {
+  const next = isPlainObject(rawMap) ? { ...rawMap } : {};
+  if (typeof convId === 'string' && convId.trim()) {
+    const key = convId.trim();
+    delete next[key];
+    next[key] = absCwd;
+  }
+  const entries = Object.entries(next);
+  return entries.length > MAX_CONVERSATIONS
+    ? Object.fromEntries(entries.slice(-MAX_CONVERSATIONS))
+    : next;
+}
+
+function recordActiveWorkspace(paths, cwd, payload) {
+  try {
+    const absCwd = resolveRealDirectory(cwd);
+    if (!absCwd) return;
+
+    const existing = readJsonSafe(paths.activeWorkspacesJson);
     const prevRecent = Array.isArray(existing?.recentWorkspaces)
       ? existing.recentWorkspaces.filter((p) => typeof p === 'string' && p.trim())
       : [];
     const normKey = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
     const key = normKey(absCwd);
-    const recentWorkspaces = [
-      absCwd,
-      ...prevRecent.filter((p) => normKey(p) !== key)
-    ].slice(0, 15);
-    const byConversation = existing?.byConversation && typeof existing.byConversation === 'object' && !Array.isArray(existing.byConversation)
-      ? { ...existing.byConversation }
-      : {};
+    const recentWorkspaces = [absCwd, ...prevRecent.filter((p) => normKey(p) !== key)]
+      .slice(0, MAX_RECENT_WORKSPACES);
+
     const convId = payload?.conversationId || payload?.conversation_id || payload?.sessionId || payload?.session_id;
-    if (typeof convId === 'string' && convId.trim()) {
-      byConversation[convId.trim()] = absCwd;
-    }
-    const data = {
+    const byConversation = capConversationsMap(existing?.byConversation, convId, absCwd);
+
+    writeJsonAtomicSafe(paths.activeWorkspacesJson, {
       lastWorkspace: absCwd,
       recentWorkspaces,
       byConversation,
       updatedAt: new Date().toISOString()
-    };
-    fs.mkdirSync(stateDir, { recursive: true });
-    const tmpPath = `${filePath}.${process.pid}.tmp`;
-    fs.writeFileSync(tmpPath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
-    fs.renameSync(tmpPath, filePath);
+    });
   } catch {
-    // No bloquear SessionStart si el filesystem no es escribible.
+    // Do not block SessionStart when the filesystem is read-only.
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 6. Main Entrypoint & Host Output Formatting
+// ---------------------------------------------------------------------------
+function parseHookPayload() {
+  const rawInput = readStdinSync();
+  if (!rawInput || !rawInput.trim()) return {};
+  try {
+    const parsed = JSON.parse(rawInput);
+    return isPlainObject(parsed) ? parsed : {};
+  } catch {
+    return {};
   }
 }
 
 function isClaudeCodeHost(payload) {
   const hostIdx = process.argv.indexOf('--host');
-  if (hostIdx !== -1 && process.argv[hostIdx + 1] === 'claude') {
-    return true;
-  }
-  if (process.argv.includes('--host=claude')) {
-    return true;
-  }
+  if (hostIdx !== -1 && process.argv[hostIdx + 1] === 'claude') return true;
+  if (process.argv.includes('--host=claude')) return true;
   return payload?.hook_event_name === 'SessionStart';
 }
 
-async function main() {
-  const rawInput = readStdinSync();
-  let payload = {};
-  if (rawInput && rawInput.trim()) {
-    try {
-      payload = JSON.parse(rawInput);
-    } catch {
-      payload = {};
-    }
-  }
-
-  const cwd =
-    (typeof payload.cwd === 'string' && payload.cwd) ||
-    (Array.isArray(payload.workspacePaths) && payload.workspacePaths[0]) ||
-    process.cwd();
-
-  const homeDir = process.env.SKILL_WORKFLOW_HOME
-    ? path.resolve(process.env.SKILL_WORKFLOW_HOME)
-    : os.homedir();
-
-  const meta = readJsonSafe(path.join(homeDir, '.skill-workflow', 'meta.json'));
-  const projectManifest = readJsonSafe(path.join(cwd, '.agents', 'skill-workflow.json'));
-
-  const repo =
-    process.env.SKILL_WORKFLOW_REPO ||
-    projectManifest?.repo ||
-    meta?.repo ||
-    'ysrael-rojas/skill-workflow';
-
-  const globalVersion = meta?.version || null;
-  const projectVersion = projectManifest?.version || null;
-  const remoteVersion = await resolveRemoteVersion(homeDir, repo);
-
-  const updateNotices = [];
-  const gitNotices = [];
-
+function collectUpdateNotices({ repo, globalVersion, projectVersion, remoteVersion }) {
+  const notices = [];
   if (globalVersion && remoteVersion && compareSemver(remoteVersion, globalVersion) > 0) {
-    updateNotices.push(
+    notices.push(
       `Hay una nueva versión global de skill-workflow en GitHub (${repo}): v${globalVersion} -> v${remoteVersion}.`
     );
   }
@@ -638,53 +615,38 @@ async function main() {
     .sort((a, b) => compareSemver(b, a))[0];
 
   if (projectVersion && targetVersion && compareSemver(targetVersion, projectVersion) > 0) {
-    updateNotices.push(
+    notices.push(
       `Este proyecto usa skill-workflow v${projectVersion}, pero está disponible v${targetVersion}.`
     );
   }
+  return notices;
+}
 
-  if (usesSkillWorkflow(cwd, projectManifest)) {
-    const git = inspectGitQuick(cwd);
-    if (!git.isRepo) {
-      gitNotices.push('Aviso Git: este directorio aún no tiene Git iniciado.');
-    } else {
-      if (!git.hasOrigin) {
-        gitNotices.push('Aviso GitHub: el repositorio aún no tiene remoto "origin" conectado.');
-      }
-      if (git.branch === 'main' || git.branch === 'master') {
-        gitNotices.push(`Aviso de rama: la rama actual es "${git.branch}". Recuerda cambiar a "dev" antes de editar.`);
-      }
-    }
+function collectGitNotices(cwd, isManagedProject) {
+  if (!isManagedProject) return [];
+  const git = inspectGitQuick(cwd);
+  if (!git.isRepo) {
+    return ['Aviso Git: este directorio aún no tiene Git iniciado.'];
   }
 
-  const claudeHost = isClaudeCodeHost(payload);
-  if (!claudeHost && usesSkillWorkflow(cwd, projectManifest)) {
-    recordActiveWorkspace(homeDir, cwd, payload);
+  const notices = [];
+  if (!git.hasOrigin) {
+    notices.push('Aviso GitHub: el repositorio aún no tiene remoto "origin" conectado.');
   }
-  const guideEnabled = Boolean(projectManifest && projectManifest.gitGuide === true);
-  const wikiBlock = resolveWikiBlock(cwd, homeDir, projectManifest);
-  const uiPluginAvailable =
-    !claudeHost &&
-    usesSkillWorkflow(cwd, projectManifest) &&
-    hasAntigravityUiPlugin(homeDir);
-
-  if (updateNotices.length === 0 && gitNotices.length === 0 && !guideEnabled && !wikiBlock && !uiPluginAvailable) {
-    process.stdout.write('{}\n');
-    return;
+  if (git.branch && PROTECTED_BRANCHES.has(git.branch)) {
+    notices.push(`Aviso de rama: la rama actual es "${git.branch}". Recuerda cambiar a "dev" antes de editar.`);
   }
+  return notices;
+}
 
+function composeInstruction({ updateNotices, gitNotices, guideEnabled, uiPluginAvailable, wikiBlock }) {
   const segments = [];
   if (updateNotices.length > 0 || gitNotices.length > 0) {
     const combined = [...updateNotices, ...gitNotices].join(' ');
-    if (updateNotices.length > 0) {
-      segments.push(
-        `[skill-workflow] ${combined} Informa esto brevemente al usuario al inicio de la respuesta y pregunta si desea actualizar ahora (nunca actualices ni modifiques archivos del contrato sin su confirmación explícita).`
-      );
-    } else {
-      segments.push(
-        `[skill-workflow] ${combined} Informa esto brevemente al usuario antes de editar archivos.`
-      );
-    }
+    const suffix = updateNotices.length > 0
+      ? 'Informa esto brevemente al usuario al inicio de la respuesta y pregunta si desea actualizar ahora (nunca actualices ni modifiques archivos del contrato sin su confirmación explícita).'
+      : 'Informa esto brevemente al usuario antes de editar archivos.';
+    segments.push(`[skill-workflow] ${combined} ${suffix}`);
   }
 
   if (guideEnabled) {
@@ -700,28 +662,73 @@ async function main() {
   }
 
   const baseInstruction = segments.join(' ');
-  const instruction = baseInstruction && wikiBlock
-    ? `${baseInstruction}\n\n${wikiBlock}`
-    : (wikiBlock || baseInstruction);
+  if (baseInstruction && wikiBlock) {
+    return `${baseInstruction}\n\n${wikiBlock}`;
+  }
+  return wikiBlock || baseInstruction;
+}
 
-  const output = claudeHost
-    ? {
-        hookSpecificOutput: {
-          hookEventName: 'SessionStart',
-          additionalContext: instruction
+function formatHostOutput(instruction, claudeHost) {
+  if (claudeHost) {
+    return {
+      hookSpecificOutput: {
+        hookEventName: 'SessionStart',
+        additionalContext: instruction
+      }
+    };
+  }
+  return {
+    injectSteps: [
+      {
+        systemMessage: {
+          systemMessage: instruction
         }
       }
-    : {
-        injectSteps: [
-          {
-            systemMessage: {
-              systemMessage: instruction
-            }
-          }
-        ]
-      };
+    ]
+  };
+}
 
-  process.stdout.write(JSON.stringify(output) + '\n');
+async function main() {
+  const payload = parseHookPayload();
+  const cwd =
+    (typeof payload.cwd === 'string' && payload.cwd) ||
+    (Array.isArray(payload.workspacePaths) && payload.workspacePaths[0]) ||
+    process.cwd();
+
+  const homeDir = process.env.SKILL_WORKFLOW_HOME
+    ? path.resolve(process.env.SKILL_WORKFLOW_HOME)
+    : os.homedir();
+
+  const paths = getHookPaths(homeDir, cwd);
+  const meta = readJsonSafe(paths.metaJson);
+  const projectManifest = readJsonSafe(paths.projectManifestJson);
+  const isManagedProject = usesSkillWorkflow(cwd, projectManifest);
+  const claudeHost = isClaudeCodeHost(payload);
+
+  const repo = process.env.SKILL_WORKFLOW_REPO || projectManifest?.repo || meta?.repo || DEFAULT_REPO;
+  const remoteVersion = await resolveRemoteVersion(paths, repo);
+  const updateNotices = collectUpdateNotices({
+    repo,
+    globalVersion: meta?.version || null,
+    projectVersion: projectManifest?.version || null,
+    remoteVersion
+  });
+  const gitNotices = collectGitNotices(cwd, isManagedProject);
+
+  if (!claudeHost && isManagedProject) {
+    recordActiveWorkspace(paths, cwd, payload);
+  }
+
+  const guideEnabled = Boolean(projectManifest && projectManifest.gitGuide === true);
+  const uiPluginAvailable = !claudeHost && isManagedProject && hasAntigravityUiPlugin(paths);
+  const wikiBlock = resolveWikiBlock(cwd, paths, projectManifest);
+  const instruction = composeInstruction({ updateNotices, gitNotices, guideEnabled, uiPluginAvailable, wikiBlock });
+
+  if (!instruction) {
+    process.stdout.write('{}\n');
+    return;
+  }
+  process.stdout.write(`${JSON.stringify(formatHostOutput(instruction, claudeHost))}\n`);
 }
 
 main().catch(() => {

@@ -24,17 +24,17 @@ export function stripAnsi(text) {
 /**
  * Resolves whether ANSI colors should be enabled for terminal output.
  */
-export function shouldUseColor(flags = {}, stream = process.stdout) {
+export function shouldUseColor(flags = {}, stream = process.stdout, env = process.env) {
   if (flags.json || flags['no-color']) {
     return false;
   }
   if (flags.color) {
     return true;
   }
-  if (process.env.NO_COLOR !== undefined && process.env.NO_COLOR !== '') {
+  if (env?.NO_COLOR !== undefined && env.NO_COLOR !== '') {
     return false;
   }
-  if (process.env.FORCE_COLOR !== undefined && process.env.FORCE_COLOR !== '0' && process.env.FORCE_COLOR !== '') {
+  if (env?.FORCE_COLOR !== undefined && env.FORCE_COLOR !== '0' && env.FORCE_COLOR !== '') {
     return true;
   }
   return Boolean(stream && stream.isTTY);

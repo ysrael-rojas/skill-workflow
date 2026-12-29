@@ -806,7 +806,7 @@ test('(C+D) swf init --yes sin prompts y swf log interactivo', (t) => {
   assert.equal(initRes.status, 0, initRes.stderr);
   assert.equal(fs.existsSync(path.join(dir, 'AGENTS.md')), true);
 
-  // Interactive runLog via fake TTY PassThrough streams in isolated child node process
+  // Interactive runLog driven reactively by emitted prompt text (avoids fixed timer flakiness).
   const logScript = [
     "import { PassThrough } from 'node:stream';",
     `import { runLog } from ${JSON.stringify(new URL('../src/commands/log.mjs', import.meta.url).href)};`,
@@ -814,12 +814,18 @@ test('(C+D) swf init --yes sin prompts y swf log interactivo', (t) => {
     'const fakeOut = new PassThrough(); fakeOut.isTTY = true;',
     "Object.defineProperty(process, 'stdin', { value: fakeIn, configurable: true });",
     "Object.defineProperty(process, 'stdout', { value: fakeOut, configurable: true });",
-    'let out = ""; fakeOut.on("data", (c) => { out += c.toString(); });',
-    `const p = runLog({}, ${JSON.stringify(dir)});`,
-    'setTimeout(() => fakeIn.write("Ajustar copy\\n"), 20);',
-    'setTimeout(() => fakeIn.write("Actualizado y verificado\\n"), 50);',
-    'setTimeout(() => fakeIn.write("README.md\\n"), 80);',
-    'const code = await p;',
+    'const answers = ["Ajustar copy\\n", "Actualizado y verificado\\n", "README.md\\n"];',
+    'let buffer = ""; let idx = 0;',
+    'const maybeReply = () => {',
+    '  if (idx >= answers.length) return;',
+    '  if (buffer.includes(": ")) {',
+    '    buffer = "";',
+    '    const next = answers[idx++];',
+    '    queueMicrotask(() => fakeIn.write(next));',
+    '  }',
+    '};',
+    'fakeOut.on("data", (chunk) => { buffer += chunk.toString(); maybeReply(); });',
+    `const code = await runLog({}, ${JSON.stringify(dir)});`,
     'if (code !== 0) process.exit(code);'
   ].join('\n');
 

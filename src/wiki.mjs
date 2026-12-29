@@ -31,16 +31,18 @@ export {
   extractMarkdownLinks,
   lintProjectWiki
 } from './wiki/lint.mjs';
+export { stripFencedCodeBlocks } from './wiki/markdown.mjs';
 export {
   parseGotchas,
-  reviewProjectWiki,
-  stripFencedCodeBlocks
+  reviewProjectWiki
 } from './wiki/review.mjs';
 export {
-  addWikiGotcha,
   initProjectWiki,
   migrateProjectWiki,
-  resolveWikiGotcha,
-  searchProjectWiki,
   setProjectWikiEnabled
-} from './wiki/mutate.mjs';
+} from './wiki/lifecycle.mjs';
+export {
+  addWikiGotcha,
+  resolveWikiGotcha,
+  searchProjectWiki
+} from './wiki/gotchas.mjs';
