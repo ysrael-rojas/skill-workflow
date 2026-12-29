@@ -58,6 +58,19 @@ function isInsideGitRepo(cwd) {
   }
 }
 
+function isShallowGitRepo(cwd) {
+  try {
+    const out = execFileSync('git', ['rev-parse', '--is-shallow-repository'], {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe']
+    }).trim();
+    return out === 'true';
+  } catch {
+    return false;
+  }
+}
+
 function getLastGitDateForFile(cwd, relSource) {
   try {
     const out = execFileSync('git', ['log', '-1', '--format=%cs', '--', relSource], {
@@ -141,6 +154,7 @@ export function lintProjectWiki(cwd, homeDir) {
   const sourceRoot = resolved.projectRoot || cwd;
   const referencedFromIndex = new Set();
   const isGit = isInsideGitRepo(sourceRoot);
+  const isShallow = isGit ? isShallowGitRepo(sourceRoot) : false;
   let rawGotchas = null;
 
   for (const { absPath, relPath } of mdFiles) {
@@ -235,7 +249,7 @@ export function lintProjectWiki(cwd, homeDir) {
             line: null,
             message: `Fuente referenciada no existe en el proyecto: "${source}" (${relPath})`
           });
-        } else if (isGit && updated) {
+        } else if (isGit && !isShallow && updated) {
           const lastCommitDate = getLastGitDateForFile(sourceRoot, source);
           if (lastCommitDate && lastCommitDate > updated) {
             stats.stale += 1;

@@ -1,6 +1,6 @@
 ---
 status: active
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 # Wiki — skill-workflow
 

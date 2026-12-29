@@ -1,7 +1,7 @@
 ---
 title: Arquitectura de skill-workflow
 status: active
-updated: 2026-12-28
+updated: 2026-12-29
 sources:
   - package.json
   - bin/cli.mjs
