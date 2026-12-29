@@ -2,6 +2,7 @@
 import {
   ALL_KNOWN_FLAGS,
   COMMAND_SPECS,
+  GLOBAL_ALLOWED_FLAGS,
   VALUE_FLAGS,
   findSubcommandSpec,
   formatCommandHelp,
@@ -26,15 +27,68 @@ import { runUninstallGlobal } from '../src/commands/uninstall-global.mjs';
 import { runUpdate } from '../src/commands/update.mjs';
 import { runWiki } from '../src/commands/wiki.mjs';
 
+const SHORT_FLAG_ALIASES = {
+  '-h': 'help',
+  '-v': 'version',
+  '-y': 'yes'
+};
+
+const COMMAND_HANDLERS = {
+  'install-global': ({ flags }) => runInstallGlobal(flags),
+  'uninstall-global': ({ flags }) => runUninstallGlobal(flags),
+  init: ({ flags, cwd }) => runInit(flags, cwd),
+  update: ({ flags, cwd }) => runUpdate(flags, cwd),
+  doctor: ({ flags, cwd }) => runDoctor(flags, cwd),
+  release: ({ flags, cwd }) => runRelease(flags, cwd),
+  'check-update': ({ flags, cwd }) => runCheckUpdate(flags, cwd),
+  guide: ({ subcommand, flags, cwd }) => runGuide(subcommand, flags, cwd),
+  status: ({ flags, cwd }) => runStatus(flags, cwd),
+  ui: ({ subcommand, flags }) => runUi(subcommand, flags),
+  commands: ({ flags }) => runCommands(flags),
+  log: ({ flags, cwd }) => runLog(flags, cwd),
+  wiki: ({ subcommand, flags, cwd, extraArg }) => runWiki(subcommand, flags, cwd, extraArg)
+};
+
 function isKnownFlagToken(token) {
   if (!token || typeof token !== 'string') return false;
-  if (token === '-h' || token === '-v' || token === '-y') return true;
-  if (token.startsWith('--')) {
-    const eqIdx = token.indexOf('=');
-    const key = eqIdx !== -1 ? token.slice(2, eqIdx) : token.slice(2);
-    return ALL_KNOWN_FLAGS.has(key);
+  if (Object.hasOwn(SHORT_FLAG_ALIASES, token)) return true;
+  if (!token.startsWith('--')) return false;
+
+  const eqIdx = token.indexOf('=');
+  const key = eqIdx !== -1 ? token.slice(2, eqIdx) : token.slice(2);
+  return ALL_KNOWN_FLAGS.has(key);
+}
+
+function parseLongFlag({ token, nextToken, flags, missingValueFlags }) {
+  const eqIdx = token.indexOf('=');
+  if (eqIdx !== -1) {
+    const key = token.slice(2, eqIdx);
+    const rawVal = token.slice(eqIdx + 1);
+    if (VALUE_FLAGS.has(key)) {
+      if (rawVal === '') {
+        missingValueFlags.push(key);
+        flags[key] = undefined;
+      } else {
+        flags[key] = rawVal;
+      }
+      return 0;
+    }
+    flags[key] = rawVal === 'true' ? true : rawVal === 'false' ? false : rawVal;
+    return 0;
   }
-  return false;
+
+  const key = token.slice(2);
+  if (!VALUE_FLAGS.has(key)) {
+    flags[key] = true;
+    return 0;
+  }
+  if (nextToken === undefined || isKnownFlagToken(nextToken)) {
+    missingValueFlags.push(key);
+    flags[key] = undefined;
+    return 0;
+  }
+  flags[key] = nextToken;
+  return 1;
 }
 
 function parseArgs(argv) {
@@ -50,50 +104,18 @@ function parseArgs(argv) {
       break;
     }
     if (token.startsWith('--')) {
-      const eqIdx = token.indexOf('=');
-      if (eqIdx !== -1) {
-        const key = token.slice(2, eqIdx);
-        const rawVal = token.slice(eqIdx + 1);
-        if (VALUE_FLAGS.has(key)) {
-          if (rawVal === '') {
-            missingValueFlags.push(key);
-            flags[key] = undefined;
-          } else {
-            flags[key] = rawVal;
-          }
-        } else if (rawVal === 'true') {
-          flags[key] = true;
-        } else if (rawVal === 'false') {
-          flags[key] = false;
-        } else {
-          flags[key] = rawVal;
-        }
-      } else {
-        const key = token.slice(2);
-        if (VALUE_FLAGS.has(key)) {
-          const next = argv[i + 1];
-          if (next === undefined || isKnownFlagToken(next)) {
-            missingValueFlags.push(key);
-            flags[key] = undefined;
-          } else {
-            flags[key] = next;
-            i += 1;
-          }
-        } else {
-          flags[key] = true;
-        }
-      }
-    } else if (token === '-h') {
-      flags.help = true;
-    } else if (token === '-v') {
-      flags.version = true;
-    } else if (token === '-y') {
-      flags.yes = true;
-    } else if (token.startsWith('-') && token.length > 1) {
-      unknownShortFlags.push(token);
-    } else {
-      positionals.push(token);
+      i += parseLongFlag({ token, nextToken: argv[i + 1], flags, missingValueFlags });
+      continue;
     }
+    if (Object.hasOwn(SHORT_FLAG_ALIASES, token)) {
+      flags[SHORT_FLAG_ALIASES[token]] = true;
+      continue;
+    }
+    if (token.startsWith('-') && token.length > 1) {
+      unknownShortFlags.push(token);
+      continue;
+    }
+    positionals.push(token);
   }
 
   return {
@@ -119,198 +141,154 @@ function validatePositionals(canonicalCommand, positionals) {
   const extras = positionals.slice(1);
   if (extras.length === 0) return null;
 
-  if (canonicalCommand === 'help') {
-    if (positionals.length > 3) {
-      return `Argumento posicional inesperado "${positionals[3]}" para "help". Uso: swf help [comando] [subcomando]`;
-    }
-    return null;
+  const spec = COMMAND_SPECS[canonicalCommand];
+  if (!spec) return null;
+
+  const subSpec = findSubcommandSpec(spec, positionals[1]);
+  const maxArgs = subSpec?.maxArgs ?? spec.maxArgs ?? 0;
+  if (extras.length <= maxArgs) return null;
+
+  const unexpected = positionals[maxArgs + 1];
+  if (maxArgs === 0) {
+    return `Argumento posicional inesperado "${unexpected}" para "${canonicalCommand}". Usa "swf ${canonicalCommand} --help".`;
   }
 
-  if (canonicalCommand === 'guide') {
-    if (positionals.length > 2) {
-      return `Argumento posicional inesperado "${positionals[2]}" para "guide". Uso: swf guide [subcomando] [opciones]`;
-    }
-    return null;
-  }
+  const subName = String(positionals[1] || '').trim().toLowerCase();
+  const usageHint = subSpec?.usageHint
+    || (canonicalCommand === 'wiki' ? `swf wiki ${subName || '<subcomando>'} [opciones]` : spec.usageHint)
+    || spec.usage;
+  return `Argumento posicional inesperado "${unexpected}" para "${canonicalCommand}". Uso: ${usageHint}`;
+}
 
-  if (canonicalCommand === 'ui') {
-    if (positionals.length > 2) {
-      return `Argumento posicional inesperado "${positionals[2]}" para "ui". Uso: swf ui [install|uninstall|status] [opciones]`;
-    }
-    return null;
+function printErrorsAndExit(errors) {
+  for (const err of errors) {
+    console.error(err);
   }
+  process.exit(1);
+}
 
-  if (canonicalCommand === 'wiki') {
-    const sub = String(positionals[1] || '').trim().toLowerCase();
-    if (positionals.length === 2) return null;
-    if (positionals.length === 3 && (sub === 'resolve' || sub === 'search')) {
-      return null;
-    }
-    const unexpected = positionals.length > 3 ? positionals[3] : positionals[2];
-    const hint = sub === 'resolve'
-      ? 'swf wiki resolve <G-NNN>'
-      : sub === 'search'
-        ? 'swf wiki search <query>'
-        : `swf wiki ${sub || '<subcomando>'} [opciones]`;
-    return `Argumento posicional inesperado "${unexpected}" para "wiki". Uso: ${hint}`;
+function handleNoCommand({ flags, unknownShortFlags }) {
+  if (flags.version) {
+    console.log(PACKAGE_VERSION);
+    return 0;
   }
+  if (unknownShortFlags.length > 0) {
+    console.error(`Flag corto desconocido "${unknownShortFlags[0]}". Usa --help para ver las opciones.`);
+    return 1;
+  }
+  const extraGlobalFlags = Object.keys(flags).filter((key) => !GLOBAL_ALLOWED_FLAGS.has(key));
+  if (extraGlobalFlags.length > 0) {
+    const suggestion = suggestClosest(extraGlobalFlags[0], ['help', 'version']);
+    const hint = suggestion
+      ? ` ¿Quisiste decir "--${suggestion}"?`
+      : ' Usa --help o "swf commands" para ver los comandos disponibles.';
+    console.error(`Flag desconocido "--${extraGlobalFlags[0]}".${hint}`);
+    return 1;
+  }
+  console.log(formatGlobalHelp(PACKAGE_NAME, PACKAGE_VERSION, flags));
+  return 0;
+}
 
-  return `Argumento posicional inesperado "${extras[0]}" para "${canonicalCommand}". Usa "swf ${canonicalCommand} --help".`;
+function runVersionCommand(parsed) {
+  const posErr = validatePositionals('version', parsed.positionals);
+  if (posErr) {
+    console.error(posErr);
+    return 1;
+  }
+  if (parsed.flags.help) {
+    console.log(formatCommandHelp('version', PACKAGE_NAME, PACKAGE_VERSION));
+    return 0;
+  }
+  const errors = validateCommandFlags(
+    'version',
+    parsed.flags,
+    parsed.unknownShortFlags,
+    parsed.missingValueFlags
+  );
+  if (errors.length > 0) printErrorsAndExit(errors);
+  console.log(PACKAGE_VERSION);
+  return 0;
+}
+
+function runHelpCommand(parsed) {
+  const posErr = validatePositionals('help', parsed.positionals);
+  if (posErr) {
+    console.error(posErr);
+    return 1;
+  }
+  const errors = validateCommandFlags(
+    'help',
+    parsed.flags,
+    parsed.unknownShortFlags,
+    parsed.missingValueFlags
+  );
+  if (errors.length > 0) printErrorsAndExit(errors);
+  if (!parsed.subcommand) {
+    console.log(formatGlobalHelp(PACKAGE_NAME, PACKAGE_VERSION, parsed.flags));
+    return 0;
+  }
+  const target = resolveCommandName(parsed.subcommand);
+  if (!target) {
+    printUnknownCommand(parsed.subcommand);
+    return 1;
+  }
+  console.log(formatCommandHelp(target, PACKAGE_NAME, PACKAGE_VERSION, parsed.extraArg));
+  return 0;
 }
 
 async function main() {
-  const {
-    command,
-    subcommand,
-    extraArg,
-    positionals,
-    flags,
-    unknownShortFlags,
-    missingValueFlags
-  } = parseArgs(process.argv.slice(2));
-
-  if (!command) {
-    if (flags.version) {
-      console.log(PACKAGE_VERSION);
-      process.exit(0);
-    }
-    if (unknownShortFlags.length > 0) {
-      console.error(`Flag corto desconocido "${unknownShortFlags[0]}". Usa --help para ver las opciones.`);
-      process.exit(1);
-    }
-    const allowedGlobal = new Set(['help', 'version', 'color', 'no-color']);
-    const extraGlobalFlags = Object.keys(flags).filter((key) => !allowedGlobal.has(key));
-    if (extraGlobalFlags.length > 0) {
-      const suggestion = suggestClosest(extraGlobalFlags[0], ['help', 'version']);
-      const hint = suggestion
-        ? ` ¿Quisiste decir "--${suggestion}"?`
-        : ' Usa --help o "swf commands" para ver los comandos disponibles.';
-      console.error(`Flag desconocido "--${extraGlobalFlags[0]}".${hint}`);
-      process.exit(1);
-    }
-    console.log(formatGlobalHelp(PACKAGE_NAME, PACKAGE_VERSION, flags));
-    process.exit(0);
+  const parsed = parseArgs(process.argv.slice(2));
+  if (!parsed.command) {
+    process.exit(handleNoCommand(parsed));
   }
 
-  if (command === 'version') {
-    const posErr = validatePositionals('version', positionals);
-    if (posErr) {
-      console.error(posErr);
-      process.exit(1);
-    }
-    if (flags.help) {
-      console.log(formatCommandHelp('version', PACKAGE_NAME, PACKAGE_VERSION));
-      process.exit(0);
-    }
-    const versionErrors = validateCommandFlags('version', flags, unknownShortFlags, missingValueFlags);
-    if (versionErrors.length > 0) {
-      for (const err of versionErrors) console.error(err);
-      process.exit(1);
-    }
-    console.log(PACKAGE_VERSION);
-    process.exit(0);
-  }
-
-  if (command === 'help') {
-    const posErr = validatePositionals('help', positionals);
-    if (posErr) {
-      console.error(posErr);
-      process.exit(1);
-    }
-    if (!subcommand) {
-      console.log(formatGlobalHelp(PACKAGE_NAME, PACKAGE_VERSION, flags));
-      process.exit(0);
-    }
-    const target = resolveCommandName(subcommand);
-    if (!target) {
-      printUnknownCommand(subcommand);
-      process.exit(1);
-    }
-    console.log(formatCommandHelp(target, PACKAGE_NAME, PACKAGE_VERSION, extraArg));
-    process.exit(0);
-  }
-
-  const canonicalCommand = resolveCommandName(command);
+  const canonicalCommand = resolveCommandName(parsed.command);
   if (!canonicalCommand) {
-    printUnknownCommand(command);
+    printUnknownCommand(parsed.command);
     process.exit(1);
   }
 
-  if (flags.help) {
-    const spec = COMMAND_SPECS[canonicalCommand];
-    const validSub = findSubcommandSpec(spec, subcommand) ? subcommand : null;
+  if (canonicalCommand === 'version') {
+    process.exit(runVersionCommand(parsed));
+  }
+  if (canonicalCommand === 'help') {
+    process.exit(runHelpCommand(parsed));
+  }
+
+  const spec = COMMAND_SPECS[canonicalCommand];
+  const validSub = findSubcommandSpec(spec, parsed.subcommand) ? parsed.subcommand : null;
+  if (parsed.flags.help) {
     console.log(formatCommandHelp(canonicalCommand, PACKAGE_NAME, PACKAGE_VERSION, validSub));
     process.exit(0);
   }
 
-  const posError = validatePositionals(canonicalCommand, positionals);
+  const posError = validatePositionals(canonicalCommand, parsed.positionals);
   if (posError) {
     console.error(posError);
     process.exit(1);
   }
 
-  const spec = COMMAND_SPECS[canonicalCommand];
-  const validSubForFlags = findSubcommandSpec(spec, subcommand) ? subcommand : null;
   const validationErrors = validateCommandFlags(
     canonicalCommand,
-    flags,
-    unknownShortFlags,
-    missingValueFlags,
-    validSubForFlags
+    parsed.flags,
+    parsed.unknownShortFlags,
+    parsed.missingValueFlags,
+    validSub
   );
-  if (validationErrors.length > 0) {
-    for (const err of validationErrors) {
-      console.error(err);
-    }
+  if (validationErrors.length > 0) printErrorsAndExit(validationErrors);
+
+  const handler = COMMAND_HANDLERS[canonicalCommand];
+  if (!handler) {
+    printUnknownCommand(parsed.command);
     process.exit(1);
   }
 
-  let exitCode = 0;
-  switch (canonicalCommand) {
-    case 'install-global':
-      exitCode = await runInstallGlobal(flags);
-      break;
-    case 'uninstall-global':
-      exitCode = await runUninstallGlobal(flags);
-      break;
-    case 'init':
-      exitCode = await runInit(flags, process.cwd());
-      break;
-    case 'update':
-      exitCode = await runUpdate(flags, process.cwd());
-      break;
-    case 'doctor':
-      exitCode = await runDoctor(flags, process.cwd());
-      break;
-    case 'release':
-      exitCode = await runRelease(flags, process.cwd());
-      break;
-    case 'check-update':
-      exitCode = await runCheckUpdate(flags, process.cwd());
-      break;
-    case 'guide':
-      exitCode = await runGuide(subcommand, flags, process.cwd());
-      break;
-    case 'status':
-      exitCode = await runStatus(flags, process.cwd());
-      break;
-    case 'ui':
-      exitCode = await runUi(subcommand, flags);
-      break;
-    case 'commands':
-      exitCode = await runCommands(flags);
-      break;
-    case 'log':
-      exitCode = await runLog(flags, process.cwd());
-      break;
-    case 'wiki':
-      exitCode = await runWiki(subcommand, flags, process.cwd(), extraArg);
-      break;
-    default:
-      printUnknownCommand(command);
-      exitCode = 1;
-  }
-
+  const exitCode = await handler({
+    subcommand: parsed.subcommand,
+    extraArg: parsed.extraArg,
+    flags: parsed.flags,
+    cwd: process.cwd()
+  });
   process.exit(exitCode);
 }
 

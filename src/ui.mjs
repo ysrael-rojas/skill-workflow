@@ -2,13 +2,15 @@ import { createGuideTheme, shouldUseColor } from './colors.mjs';
 
 export { createGuideTheme, shouldUseColor };
 
-const BADGE_LABELS = {
-  OK: 'OK',
-  SAFE: 'SAFE',
-  WARN: 'WARN',
-  FAIL: 'FAIL',
-  SKIP: 'SKIP'
+const BADGE_STYLES = {
+  OK: 'ok',
+  SAFE: 'ok',
+  WARN: 'cmd',
+  FAIL: 'danger',
+  SKIP: 'dim'
 };
+
+const BOX_BORDER = '──────────────────────────────────────────────────────────────────';
 
 /**
  * Renders a titled section header banner.
@@ -19,6 +21,25 @@ export function renderHeader(theme, title, subtitle = '') {
     return heading;
   }
   return `${heading}\n${theme.dim(subtitle)}`;
+}
+
+/**
+ * Renders a boxed header banner matching guide/status/commands styling.
+ */
+export function renderBoxBanner(theme, titleLines = []) {
+  const lines = [theme.border(`╭${BOX_BORDER}`)];
+  for (const line of titleLines) {
+    lines.push(`${theme.border('│')} ${line}`);
+  }
+  lines.push(theme.border(`╰${BOX_BORDER}`));
+  return lines.join('\n');
+}
+
+/**
+ * Renders a subtle inline section divider label.
+ */
+export function renderSectionDivider(theme, label) {
+  return theme.border(`├─ [${label}]`);
 }
 
 /**
@@ -33,19 +54,11 @@ export function renderSection(theme, label) {
  */
 export function renderBadge(theme, status) {
   const key = String(status || '').trim().toUpperCase();
-  const label = BADGE_LABELS[key] || key || 'INFO';
+  const label = key || 'INFO';
   const token = `[${label}]`;
-
-  if (key === 'OK' || key === 'SAFE') {
-    return theme.ok(token);
-  }
-  if (key === 'WARN') {
-    return theme.cmd(token);
-  }
-  if (key === 'FAIL') {
-    return theme.danger(token);
-  }
-  return theme.dim(token);
+  const styleKey = BADGE_STYLES[key] || 'dim';
+  const styleFn = typeof theme[styleKey] === 'function' ? theme[styleKey] : theme.dim;
+  return styleFn(token);
 }
 
 /**

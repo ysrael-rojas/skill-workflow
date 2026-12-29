@@ -24,6 +24,9 @@ export const PACKAGE_VERSION = pkg.version || '1.0.0';
 
 export const PLACEHOLDER_OWNER = '<tu-usuario>';
 export const DEFAULT_REPO = 'ysrael-rojas/skill-workflow';
+export const GITHUB_REPO_SLUG_REGEX = /github\.com(?::\d+)?[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/i;
+
+export const PROTECTED_BRANCHES = new Set(['main', 'master']);
 
 export const UPDATE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 export const FETCH_TIMEOUT_MS = 2000;
@@ -34,6 +37,9 @@ export const BLOCK_END_MARKER = '<!-- skill-workflow:end -->';
 export const WIKI_MAX_LINES = 40;
 export const WIKI_MAX_BYTES = 2560;
 export const WIKI_REPO_DIR = 'docs/wiki';
+export const WIKI_MODES = ['repo', 'external'];
+export const WIKI_GOTCHA_TYPES = ['gotcha', 'contradiction', 'friction'];
+export const WIKI_GOTCHA_STATUSES = ['open', 'resolved', 'promoted'];
 export const WIKI_BLOCK_START = '<!-- skill-workflow:wiki:start -->';
 export const WIKI_BLOCK_END = '<!-- skill-workflow:wiki:end -->';
 export const WIKI_TEMPLATE_FILES = [
@@ -63,7 +69,7 @@ export function resolveRepoSlug(repoOverride) {
   }
   const repoUrl = pkg?.repository?.url;
   if (typeof repoUrl === 'string') {
-    const match = repoUrl.match(/github\.com(?::\d+)?[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/i);
+    const match = repoUrl.match(GITHUB_REPO_SLUG_REGEX);
     if (match) {
       return match[1];
     }

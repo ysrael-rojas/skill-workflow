@@ -17,3 +17,7 @@
 ## [2026-12-29] supersede | Migración a Sidecar UI estilo Swarm + Grafo Git (`sidecar://skill-workflow/swf_panel/`)
 - Páginas: `architecture.md`, `log.md`
 - Motivo: Reemplazar el MCP App v1 por el Sidecar UI nativo de Antigravity con 0 dependencias totales, pill clicable al pie del chat, grafo SVG interactivo (`src/git-graph.mjs`), Guía Git tipo stepper, polling `Live` con `etag` y actualización in-place segura en Windows.
+
+## [2026-12-29] compile | Refactorización Clean Code completa (6 fases)
+- Páginas: `architecture.md`, `log.md`
+- Motivo: Documentar corrección de 9 Blockers, infraestructura compartida (`src/commands/_shared/`), descomposición modular (`src/cli/`, `src/git/`, `src/commands/wiki/`, `src/wiki/{markdown,lifecycle,gotchas}.mjs`), hook `SessionStart` reorganizado en 6 secciones sin imports relativos, Sidecar UI modularizado en ES modules (`client/*`, `server/*`, 0 `innerHTML`/`esc()`), y esquema unificado de `wiki lint --json` cuando `disabled: true`.

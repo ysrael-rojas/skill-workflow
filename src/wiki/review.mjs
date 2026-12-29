@@ -1,76 +1,61 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { normalizeLf } from '../templates.mjs';
+import { stripFencedCodeBlocks, stripHtmlComments } from './markdown.mjs';
 import { resolveProjectWiki } from './registry.mjs';
 
-export function stripFencedCodeBlocks(text) {
-  const lines = normalizeLf(text).split('\n');
-  const out = [];
-  let fence = null;
+export { stripFencedCodeBlocks };
 
-  for (const line of lines) {
-    if (!fence) {
-      const open = line.match(/^\s*(`{3,}|~{3,})/);
-      if (open) {
-        fence = open[1];
-        out.push('');
-        continue;
-      }
-      out.push(line);
-    } else {
-      const closeRegex = new RegExp(`^\\s*${fence[0]}{${fence.length},}\\s*$`);
-      if (closeRegex.test(line)) {
-        fence = null;
-      }
-      out.push('');
-    }
+const GOTCHA_HEADING_REGEX = /^### \[(G-\d+)\]\s+(.+)$/;
+const GOTCHA_FIELD_REGEX = /^-\s+\*\*(Tipo|Estado|Fecha|Fuentes|Detalle):\*\*\s*(.*)$/;
+const SECTION_HEADING_REGEX = /^#{1,2}\s+/;
+
+const GOTCHA_FIELD_MAP = {
+  Tipo: (item, value) => {
+    item.type = value.toLowerCase();
+    return false;
+  },
+  Estado: (item, value) => {
+    item.status = value.toLowerCase();
+    return false;
+  },
+  Fecha: (item, value) => {
+    item.date = value;
+    return false;
+  },
+  Fuentes: (item, value) => {
+    item.sources = value;
+    return false;
+  },
+  Detalle: (item, value) => {
+    item.detail = value;
+    return true;
   }
+};
 
-  return out.join('\n');
+function looksLikeMarkdownContent(value) {
+  const trimmedStart = value.trimStart();
+  return value.includes('\n') || trimmedStart.startsWith('#') || trimmedStart.startsWith('---');
 }
 
-function readGotchasSource(gotchasPathOrContent) {
-  if (!gotchasPathOrContent || typeof gotchasPathOrContent !== 'string') {
-    return null;
-  }
-  const looksLikeContent =
-    gotchasPathOrContent.includes('\n') ||
-    gotchasPathOrContent.trimStart().startsWith('#') ||
-    gotchasPathOrContent.trimStart().startsWith('---');
-  if (looksLikeContent) {
-    return normalizeLf(gotchasPathOrContent);
-  }
-  if (!fs.existsSync(gotchasPathOrContent)) {
-    return null;
-  }
-  return normalizeLf(fs.readFileSync(gotchasPathOrContent, 'utf8'));
-}
-
-export function parseGotchas(gotchasPathOrContent) {
-  const raw = readGotchasSource(gotchasPathOrContent);
-  if (raw === null) return [];
-
-  const withoutComments = raw.replace(/<!--[\s\S]*?-->/g, '');
-  const cleaned = stripFencedCodeBlocks(withoutComments);
-  const lines = cleaned.split('\n');
-
+function parseGotchasContent(rawMarkdown) {
+  const cleaned = stripFencedCodeBlocks(stripHtmlComments(rawMarkdown));
   const items = [];
   let current = null;
   let inDetail = false;
 
-  const pushCurrent = () => {
-    if (current) {
-      current.detail = current.detail.trim();
-      items.push(current);
-      current = null;
-      inDetail = false;
-    }
+  const flushCurrent = () => {
+    if (!current) return;
+    current.detail = current.detail.trim();
+    items.push(current);
+    current = null;
+    inDetail = false;
   };
 
-  for (const line of lines) {
-    const headingMatch = line.match(/^### \[(G-\d+)\]\s+(.+)$/);
+  for (const line of cleaned.split('\n')) {
+    const headingMatch = line.match(GOTCHA_HEADING_REGEX);
     if (headingMatch) {
-      pushCurrent();
+      flushCurrent();
       current = {
         id: headingMatch[1],
         title: headingMatch[2].trim(),
@@ -80,30 +65,19 @@ export function parseGotchas(gotchasPathOrContent) {
         sources: '',
         detail: ''
       };
-      inDetail = false;
       continue;
     }
 
-    if (/^#{1,2}\s+/.test(line)) {
-      pushCurrent();
+    if (SECTION_HEADING_REGEX.test(line)) {
+      flushCurrent();
       continue;
     }
-
     if (!current) continue;
 
-    const fieldMatch = line.match(/^-\s+\*\*(Tipo|Estado|Fecha|Fuentes|Detalle):\*\*\s*(.*)$/);
+    const fieldMatch = line.match(GOTCHA_FIELD_REGEX);
     if (fieldMatch) {
-      const [, fieldName, rawValue] = fieldMatch;
-      const value = rawValue.trim();
-      inDetail = false;
-      if (fieldName === 'Tipo') current.type = value.toLowerCase();
-      else if (fieldName === 'Estado') current.status = value.toLowerCase();
-      else if (fieldName === 'Fecha') current.date = value;
-      else if (fieldName === 'Fuentes') current.sources = value;
-      else if (fieldName === 'Detalle') {
-        current.detail = value;
-        inDetail = true;
-      }
+      const applyField = GOTCHA_FIELD_MAP[fieldMatch[1]];
+      inDetail = applyField ? applyField(current, fieldMatch[2].trim()) : false;
       continue;
     }
 
@@ -112,8 +86,48 @@ export function parseGotchas(gotchasPathOrContent) {
     }
   }
 
-  pushCurrent();
+  flushCurrent();
   return items;
+}
+
+function parseGotchasFile(filePath) {
+  try {
+    return parseGotchasContent(normalizeLf(fs.readFileSync(filePath, 'utf8')));
+  } catch (err) {
+    if (err?.code === 'ENOENT') return [];
+    throw err;
+  }
+}
+
+export function parseGotchas(gotchasPathOrContent) {
+  if (!gotchasPathOrContent || typeof gotchasPathOrContent !== 'string') {
+    return [];
+  }
+  if (looksLikeMarkdownContent(gotchasPathOrContent)) {
+    return parseGotchasContent(normalizeLf(gotchasPathOrContent));
+  }
+  return parseGotchasFile(gotchasPathOrContent);
+}
+
+function formatReviewPrompt(items) {
+  if (items.length === 0) {
+    return 'No hay gotchas, contradicciones ni fricciones pendientes para revisar con estos filtros.';
+  }
+
+  const bullets = items.map((item) => {
+    const meta = [item.type || 'sin-tipo', item.status || 'sin-estado', item.date || 'sin-fecha'].join(' · ');
+    const src = item.sources ? ` | Fuentes: ${item.sources}` : '';
+    const detail = item.detail ? `\n  Detalle: ${item.detail}` : '';
+    return `- [${item.id}] ${item.title} (${meta})${src}${detail}`;
+  });
+
+  return [
+    'Revisión Nivel 1 de la wiki del proyecto (evalúa cada punto y propón resolución, ADR o promoción a AGENTS.md):',
+    '',
+    ...bullets,
+    '',
+    'Para cada ítem: (1) confirma si sigue vigente contra el código actual, (2) propón la acción concreta (resolver, documentar ADR o promover regla), y (3) tras confirmar, actualiza gotchas.md y wiki/log.md.'
+  ].join('\n');
 }
 
 export function reviewProjectWiki(cwd, homeDir, { type = null, all = false } = {}) {
@@ -145,7 +159,7 @@ export function reviewProjectWiki(cwd, homeDir, { type = null, all = false } = {
   }
 
   const gotchasPath = path.join(resolved.wikiDir, 'gotchas.md');
-  const allItems = parseGotchas(gotchasPath);
+  const allItems = parseGotchasFile(gotchasPath);
   const normalizedType = type ? String(type).trim().toLowerCase() : null;
 
   const items = allItems.filter((item) => {
@@ -154,31 +168,12 @@ export function reviewProjectWiki(cwd, homeDir, { type = null, all = false } = {
     return true;
   });
 
-  let prompt = '';
-  if (items.length > 0) {
-    const bullets = items.map((item) => {
-      const meta = [item.type || 'sin-tipo', item.status || 'sin-estado', item.date || 'sin-fecha'].join(' · ');
-      const src = item.sources ? ` | Fuentes: ${item.sources}` : '';
-      const detail = item.detail ? `\n  Detalle: ${item.detail}` : '';
-      return `- [${item.id}] ${item.title} (${meta})${src}${detail}`;
-    });
-    prompt = [
-      'Revisión Nivel 1 de la wiki del proyecto (evalúa cada punto y propón resolución, ADR o promoción a AGENTS.md):',
-      '',
-      ...bullets,
-      '',
-      'Para cada ítem: (1) confirma si sigue vigente contra el código actual, (2) propón la acción concreta (resolver, documentar ADR o promover regla), y (3) tras confirmar, actualiza gotchas.md y wiki/log.md.'
-    ].join('\n');
-  } else {
-    prompt = 'No hay gotchas, contradicciones ni fricciones pendientes para revisar con estos filtros.';
-  }
-
   return {
     ok: true,
     wikiDir: resolved.wikiDir,
     mode: resolved.mode,
     total: allItems.length,
     items,
-    prompt
+    prompt: formatReviewPrompt(items)
   };
 }

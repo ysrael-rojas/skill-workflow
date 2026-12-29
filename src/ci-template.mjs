@@ -1,103 +1,141 @@
-import { POSIX_SECRET_PATTERN } from './security-rules.mjs';
+import {
+  ALLOWED_ENV_EXAMPLES,
+  POSIX_SECRET_PATTERN,
+  SENSITIVE_EXACT_NAMES,
+  SENSITIVE_EXTENSIONS
+} from './security-rules.mjs';
+
+const CI_DEFAULTS = {
+  runner: 'ubuntu-latest',
+  nodeVersion: '20',
+  pnpmVersion: '9',
+  pythonVersion: '3.12'
+};
+
+function escapeRegex(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function buildSensitiveFilePatterns() {
+  const exactParts = [...SENSITIVE_EXACT_NAMES].map(escapeRegex);
+  const extParts = SENSITIVE_EXTENSIONS.map((ext) => `.*${escapeRegex(ext)}`);
+  const sensitivePattern = `(^|/)(${[...exactParts, ...extParts, '\\.env(\\..*)?'].join('|')})$`;
+
+  const allowedEnvSuffixes = [...ALLOWED_ENV_EXAMPLES]
+    .map((name) => name.replace(/^\.env\./, ''))
+    .map(escapeRegex);
+  const allowedPattern = `(^|/)\\.env\\.(${allowedEnvSuffixes.join('|')})$`;
+
+  return { sensitivePattern, allowedPattern };
+}
+
+const { sensitivePattern: SENSITIVE_FILES_ERE, allowedPattern: ALLOWED_ENV_ERE } =
+  buildSensitiveFilePatterns();
+
+const NODE_PM_SETUP_BUILDERS = {
+  pnpm: () => [
+    '',
+    '      - name: Setup pnpm',
+    '        uses: pnpm/action-setup@v4',
+    '        with:',
+    `          version: ${CI_DEFAULTS.pnpmVersion}`,
+    '',
+    '      - name: Setup Node.js',
+    '        uses: actions/setup-node@v4',
+    '        with:',
+    `          node-version: '${CI_DEFAULTS.nodeVersion}'`,
+    "          cache: 'pnpm'",
+    '',
+    '      - name: Install dependencies',
+    '        run: pnpm install --frozen-lockfile'
+  ],
+  yarn: () => [
+    '',
+    '      - name: Setup Node.js',
+    '        uses: actions/setup-node@v4',
+    '        with:',
+    `          node-version: '${CI_DEFAULTS.nodeVersion}'`,
+    "          cache: 'yarn'",
+    '',
+    '      - name: Install dependencies',
+    '        run: yarn install --frozen-lockfile'
+  ],
+  bun: () => [
+    '',
+    '      - name: Setup Bun',
+    '        uses: oven-sh/setup-bun@v2',
+    '',
+    '      - name: Install dependencies',
+    '        run: bun install --frozen-lockfile'
+  ],
+  npm: (profile) => {
+    const steps = [
+      '',
+      '      - name: Setup Node.js',
+      '        uses: actions/setup-node@v4',
+      '        with:',
+      `          node-version: '${CI_DEFAULTS.nodeVersion}'`
+    ];
+    if (profile.hasLockfile) {
+      steps.push("          cache: 'npm'");
+    }
+    steps.push(
+      '',
+      '      - name: Install dependencies',
+      profile.hasLockfile ? '        run: npm ci' : '        run: npm install'
+    );
+    return steps;
+  }
+};
+
+const STACK_SETUP_BUILDERS = {
+  node: (profile) => {
+    const pm = profile.packageManager || 'npm';
+    const builder = NODE_PM_SETUP_BUILDERS[pm] || NODE_PM_SETUP_BUILDERS.npm;
+    return builder(profile);
+  },
+  python: (profile) => {
+    const installCmd = profile.pythonDepsFile === 'requirements.txt'
+      ? 'pip install -r requirements.txt'
+      : 'pip install -e .';
+    return [
+      '',
+      '      - name: Setup Python',
+      '        uses: actions/setup-python@v5',
+      '        with:',
+      `          python-version: '${CI_DEFAULTS.pythonVersion}'`,
+      '',
+      '      - name: Install dependencies',
+      '        run: |',
+      '          python -m pip install --upgrade pip',
+      `          ${installCmd}`
+    ];
+  },
+  go: () => [
+    '',
+    '      - name: Setup Go',
+    '        uses: actions/setup-go@v5',
+    '        with:',
+    "          go-version-file: 'go.mod'"
+  ],
+  rust: () => [
+    '',
+    '      - name: Setup Rust',
+    '        uses: dtolnay/rust-toolchain@stable',
+    '        with:',
+    '          components: clippy'
+  ]
+};
 
 function buildSetupSteps(profile) {
   const steps = [
     '      - name: Checkout repository',
     '        uses: actions/checkout@v4'
   ];
-
-  if (profile.stack === 'node') {
-    const pm = profile.packageManager || 'npm';
-    if (pm === 'pnpm') {
-      steps.push(
-        '',
-        '      - name: Setup pnpm',
-        '        uses: pnpm/action-setup@v4',
-        '        with:',
-        '          version: 9',
-        '',
-        '      - name: Setup Node.js',
-        '        uses: actions/setup-node@v4',
-        '        with:',
-        "          node-version: '20'",
-        "          cache: 'pnpm'",
-        '',
-        '      - name: Install dependencies',
-        '        run: pnpm install --frozen-lockfile'
-      );
-    } else if (pm === 'yarn') {
-      steps.push(
-        '',
-        '      - name: Setup Node.js',
-        '        uses: actions/setup-node@v4',
-        '        with:',
-        "          node-version: '20'",
-        "          cache: 'yarn'",
-        '',
-        '      - name: Install dependencies',
-        '        run: yarn install --frozen-lockfile'
-      );
-    } else if (pm === 'bun') {
-      steps.push(
-        '',
-        '      - name: Setup Bun',
-        '        uses: oven-sh/setup-bun@v2',
-        '',
-        '      - name: Install dependencies',
-        '        run: bun install --frozen-lockfile'
-      );
-    } else {
-      steps.push(
-        '',
-        '      - name: Setup Node.js',
-        '        uses: actions/setup-node@v4',
-        '        with:',
-        "          node-version: '20'"
-      );
-      if (profile.hasLockfile) {
-        steps.push("          cache: 'npm'");
-      }
-      steps.push(
-        '',
-        '      - name: Install dependencies',
-        profile.hasLockfile ? '        run: npm ci' : '        run: npm install'
-      );
-    }
-  } else if (profile.stack === 'python') {
-    const installCmd =
-      profile.pythonDepsFile === 'requirements.txt'
-        ? 'pip install -r requirements.txt'
-        : 'pip install -e .';
-    steps.push(
-      '',
-      '      - name: Setup Python',
-      '        uses: actions/setup-python@v5',
-      '        with:',
-      "          python-version: '3.12'",
-      '',
-      '      - name: Install dependencies',
-      '        run: |',
-      '          python -m pip install --upgrade pip',
-      `          ${installCmd}`
-    );
-  } else if (profile.stack === 'go') {
-    steps.push(
-      '',
-      '      - name: Setup Go',
-      '        uses: actions/setup-go@v5',
-      '        with:',
-      "          go-version-file: 'go.mod'"
-    );
-  } else if (profile.stack === 'rust') {
-    steps.push(
-      '',
-      '      - name: Setup Rust',
-      '        uses: dtolnay/rust-toolchain@stable',
-      '        with:',
-      '          components: clippy'
-    );
+  const stackBuilder = STACK_SETUP_BUILDERS[profile.stack];
+  if (stackBuilder) {
+    steps.push(...stackBuilder(profile));
   }
-
   return steps;
 }
 
@@ -126,7 +164,7 @@ function buildSecretScanStep() {
     '        shell: bash',
     '        run: |',
     '          set -e',
-    '          bad_files=$(git ls-files | grep -iE "(^|/)(credentials\\.json|secrets\\.json|id_rsa|id_ed25519|.*\\.pem|.*\\.key|\\.env(\\..*)?)$" | grep -ivE "(^|/)\\.env\\.(example|prod\\.example|sample|template)$" || true)',
+    `          bad_files=$(git ls-files | grep -iE "${SENSITIVE_FILES_ERE}" | grep -ivE "${ALLOWED_ENV_ERE}" || true)`,
     '          if [ -n "$bad_files" ]; then',
     '            echo "ERROR: Sensitive files tracked in repository:" >&2',
     '            echo "$bad_files" >&2',
@@ -157,7 +195,7 @@ export function renderCiWorkflow(profile) {
     '',
     'jobs:',
     '  verify:',
-    '    runs-on: ubuntu-latest',
+    `    runs-on: ${CI_DEFAULTS.runner}`,
     '    steps:',
     ...buildSetupSteps(profile),
     ...buildSecretScanStep(),

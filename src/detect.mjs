@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { readJsonIfExists } from './json-store.mjs';
 
-const PERSISTENCE_DEPS = [
+const NODE_PERSISTENCE_DEPS = [
   'prisma',
   '@prisma/client',
   'drizzle-orm',
@@ -14,25 +15,43 @@ const PERSISTENCE_DEPS = [
   'mysql2',
   'better-sqlite3',
   'sqlite3',
-  '@supabase/supabase-js',
+  '@supabase/supabase-js'
+];
+
+const PYTHON_PERSISTENCE_KEYWORDS = [
   'sqlalchemy',
-  'alembic',
   'django',
-  'sqlx',
-  'diesel',
-  'gorm.io/gorm'
+  'psycopg',
+  'alembic',
+  'pymongo'
+];
+
+const GO_PERSISTENCE_KEYWORDS = ['gorm.io', 'pgx', 'database/sql'];
+const RUST_PERSISTENCE_KEYWORDS = ['sqlx', 'diesel', 'sea-orm'];
+
+const PERSISTENCE_MARKERS = [
+  'prisma',
+  'migrations',
+  'drizzle.config.ts',
+  'drizzle.config.js',
+  'alembic.ini',
+  'docker-compose.yml',
+  'docker-compose.yaml',
+  'compose.yml',
+  'compose.yaml'
+];
+
+const NODE_LOCKFILES = [
+  'package-lock.json',
+  'npm-shrinkwrap.json',
+  'pnpm-lock.yaml',
+  'yarn.lock',
+  'bun.lockb',
+  'bun.lock'
 ];
 
 function fileExists(cwd, relPath) {
   return fs.existsSync(path.join(cwd, relPath));
-}
-
-function readJsonSafe(filePath) {
-  try {
-    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
-  } catch {
-    return null;
-  }
 }
 
 function readTextSafe(filePath) {
@@ -57,18 +76,12 @@ function formatNodeScript(pm, scriptName) {
   return `${pm} ${scriptName}`;
 }
 
-function detectPersistence(cwd, pkg) {
-  if (
-    fileExists(cwd, 'prisma') ||
-    fileExists(cwd, 'migrations') ||
-    fileExists(cwd, 'drizzle.config.ts') ||
-    fileExists(cwd, 'drizzle.config.js') ||
-    fileExists(cwd, 'alembic.ini') ||
-    fileExists(cwd, 'docker-compose.yml') ||
-    fileExists(cwd, 'docker-compose.yaml') ||
-    fileExists(cwd, 'compose.yml') ||
-    fileExists(cwd, 'compose.yaml')
-  ) {
+function hasAnyKeyword(text, keywords) {
+  return keywords.some((keyword) => text.includes(keyword));
+}
+
+function detectPersistence({ cwd, pkg, pyText, goModText, cargoText }) {
+  if (PERSISTENCE_MARKERS.some((marker) => fileExists(cwd, marker))) {
     return true;
   }
 
@@ -77,190 +90,199 @@ function detectPersistence(cwd, pkg) {
       ...(pkg.dependencies || {}),
       ...(pkg.devDependencies || {})
     };
-    for (const dep of PERSISTENCE_DEPS) {
-      if (Object.prototype.hasOwnProperty.call(allDeps, dep)) {
-        return true;
-      }
+    if (NODE_PERSISTENCE_DEPS.some((dep) => Object.hasOwn(allDeps, dep))) {
+      return true;
     }
   }
 
-  const pyText = (
-    readTextSafe(path.join(cwd, 'pyproject.toml')) +
-    '\n' +
-    readTextSafe(path.join(cwd, 'requirements.txt'))
-  ).toLowerCase();
-  if (
-    pyText.includes('sqlalchemy') ||
-    pyText.includes('django') ||
-    pyText.includes('psycopg') ||
-    pyText.includes('alembic') ||
-    pyText.includes('pymongo')
-  ) {
-    return true;
-  }
-
-  const goMod = readTextSafe(path.join(cwd, 'go.mod')).toLowerCase();
-  if (goMod.includes('gorm.io') || goMod.includes('pgx') || goMod.includes('database/sql')) {
-    return true;
-  }
-
-  const cargo = readTextSafe(path.join(cwd, 'Cargo.toml')).toLowerCase();
-  if (cargo.includes('sqlx') || cargo.includes('diesel') || cargo.includes('sea-orm')) {
-    return true;
-  }
-
+  if (hasAnyKeyword(pyText, PYTHON_PERSISTENCE_KEYWORDS)) return true;
+  if (hasAnyKeyword(goModText, GO_PERSISTENCE_KEYWORDS)) return true;
+  if (hasAnyKeyword(cargoText, RUST_PERSISTENCE_KEYWORDS)) return true;
   return false;
 }
 
-const NODE_LOCKFILES = [
-  'package-lock.json',
-  'npm-shrinkwrap.json',
-  'pnpm-lock.yaml',
-  'yarn.lock',
-  'bun.lockb',
-  'bun.lock'
-];
-
-function detectNodeLockfile(cwd) {
-  return NODE_LOCKFILES.some((file) => fileExists(cwd, file));
-}
-
-export function detectProjectProfile(cwd) {
-  const pkgPath = path.join(cwd, 'package.json');
-  const pkg = fileExists(cwd, 'package.json') ? readJsonSafe(pkgPath) : null;
-
-  let projectName = path.basename(path.resolve(cwd));
-  if (pkg && typeof pkg.name === 'string' && pkg.name.trim()) {
-    projectName = pkg.name.trim();
-  }
-
-  let stack = 'generic';
-  let lintCmd = '<comando lint o N/A>';
-  let typecheckCmd = '<comando typecheck o N/A>';
-  let testCmd = '<comando tests>';
-  let buildCmd = '<comando build o N/A>';
-  let packageManager = null;
-  let hasLockfile = false;
-  let pythonDepsFile = null;
+function detectNodeStack(cwd, pkg) {
+  const packageManager = detectNodePackageManager(cwd);
+  const hasLockfile = NODE_LOCKFILES.some((file) => fileExists(cwd, file));
+  const scripts = pkg.scripts && typeof pkg.scripts === 'object' ? pkg.scripts : {};
   const ciCommands = [];
 
-  if (pkg) {
-    stack = 'node';
-    const pm = detectNodePackageManager(cwd);
-    packageManager = pm;
-    hasLockfile = detectNodeLockfile(cwd);
-    const scripts = pkg.scripts && typeof pkg.scripts === 'object' ? pkg.scripts : {};
-
-    if (scripts.lint) {
-      lintCmd = formatNodeScript(pm, 'lint');
-      ciCommands.push({ name: 'Lint', run: lintCmd });
-    } else if (scripts.format) {
-      lintCmd = formatNodeScript(pm, 'format');
-    } else {
-      lintCmd = 'N/A (configurar si se agrega linter)';
-    }
-
-    if (scripts.typecheck) {
-      typecheckCmd = formatNodeScript(pm, 'typecheck');
-      ciCommands.push({ name: 'Typecheck', run: typecheckCmd });
-    } else if (scripts['type-check']) {
-      typecheckCmd = formatNodeScript(pm, 'type-check');
-      ciCommands.push({ name: 'Typecheck', run: typecheckCmd });
-    } else if (scripts.check) {
-      typecheckCmd = formatNodeScript(pm, 'check');
-      ciCommands.push({ name: 'Typecheck', run: typecheckCmd });
-    } else if (fileExists(cwd, 'tsconfig.json')) {
-      typecheckCmd = pm === 'pnpm' ? 'pnpm exec tsc --noEmit' : 'npx tsc --noEmit';
-      ciCommands.push({ name: 'Typecheck', run: typecheckCmd });
-    } else {
-      typecheckCmd = 'N/A';
-    }
-
-    if (scripts.test) {
-      testCmd = formatNodeScript(pm, 'test');
-      ciCommands.push({ name: 'Test', run: testCmd });
-    } else {
-      testCmd = 'node --test (o configurar suite de tests)';
-    }
-
-    if (scripts.build) {
-      buildCmd = formatNodeScript(pm, 'build');
-      ciCommands.push({ name: 'Build', run: buildCmd });
-    } else {
-      buildCmd = 'N/A';
-    }
-  } else if (fileExists(cwd, 'pyproject.toml') || fileExists(cwd, 'requirements.txt')) {
-    stack = 'python';
-    lintCmd = 'ruff check .';
-    typecheckCmd = 'mypy . (o N/A si no usa tipado estático)';
-    testCmd = 'pytest';
-    buildCmd = 'N/A';
-    pythonDepsFile = fileExists(cwd, 'requirements.txt') ? 'requirements.txt' : 'pyproject.toml';
-
-    const pyText = (
-      readTextSafe(path.join(cwd, 'pyproject.toml')) +
-      '\n' +
-      readTextSafe(path.join(cwd, 'requirements.txt'))
-    ).toLowerCase();
-    if (pyText.includes('ruff')) {
-      ciCommands.push({ name: 'Lint', run: 'ruff check .' });
-    }
-    if (pyText.includes('mypy')) {
-      ciCommands.push({ name: 'Typecheck', run: 'mypy .' });
-    }
-    ciCommands.push({ name: 'Test', run: 'pytest' });
-  } else if (fileExists(cwd, 'go.mod')) {
-    stack = 'go';
-    lintCmd = 'go vet ./...';
-    typecheckCmd = 'go build ./...';
-    testCmd = 'go test ./...';
-    buildCmd = 'go build ./...';
-    ciCommands.push(
-      { name: 'Vet', run: 'go vet ./...' },
-      { name: 'Test', run: 'go test ./...' },
-      { name: 'Build', run: 'go build ./...' }
-    );
-  } else if (fileExists(cwd, 'Cargo.toml')) {
-    stack = 'rust';
-    lintCmd = 'cargo clippy --all-targets';
-    typecheckCmd = 'cargo check';
-    testCmd = 'cargo test';
-    buildCmd = 'cargo build --release';
-    ciCommands.push(
-      { name: 'Clippy', run: 'cargo clippy --all-targets' },
-      { name: 'Test', run: 'cargo test' },
-      { name: 'Build', run: 'cargo build' }
-    );
+  let lintCmd = 'N/A (configurar si se agrega linter)';
+  if (scripts.lint) {
+    lintCmd = formatNodeScript(packageManager, 'lint');
+    ciCommands.push({ name: 'Lint', run: lintCmd });
+  } else if (scripts.format) {
+    lintCmd = formatNodeScript(packageManager, 'format');
   }
 
-  const hasPersistence = detectPersistence(cwd, pkg);
+  let typecheckCmd = 'N/A';
+  if (scripts.typecheck) {
+    typecheckCmd = formatNodeScript(packageManager, 'typecheck');
+    ciCommands.push({ name: 'Typecheck', run: typecheckCmd });
+  } else if (scripts['type-check']) {
+    typecheckCmd = formatNodeScript(packageManager, 'type-check');
+    ciCommands.push({ name: 'Typecheck', run: typecheckCmd });
+  } else if (scripts.check) {
+    typecheckCmd = formatNodeScript(packageManager, 'check');
+    ciCommands.push({ name: 'Typecheck', run: typecheckCmd });
+  } else if (fileExists(cwd, 'tsconfig.json')) {
+    typecheckCmd = packageManager === 'pnpm' ? 'pnpm exec tsc --noEmit' : 'npx tsc --noEmit';
+    ciCommands.push({ name: 'Typecheck', run: typecheckCmd });
+  }
 
-  const devDb = hasPersistence
-    ? 'Base de datos local/dev aislada (describir instancia, puerto o contenedor).'
-    : 'N/A (este proyecto no gestiona base de datos).';
+  let testCmd = 'node --test (o configurar suite de tests)';
+  if (scripts.test) {
+    testCmd = formatNodeScript(packageManager, 'test');
+    ciCommands.push({ name: 'Test', run: testCmd });
+  }
 
-  const prodDb = hasPersistence
-    ? 'Base de datos de producción independiente; solo migraciones versionadas tras backup verificado.'
-    : 'N/A (sin base de datos de producción).';
-
-  const seedGuard = hasPersistence
-    ? 'Scripts de seed abortan si NODE_ENV/APP_ENV/ENVIRONMENT=production.'
-    : 'N/A (sin scripts de seed).';
+  let buildCmd = 'N/A';
+  if (scripts.build) {
+    buildCmd = formatNodeScript(packageManager, 'build');
+    ciCommands.push({ name: 'Build', run: buildCmd });
+  }
 
   return {
-    projectName,
-    stack,
-    hasPersistence,
+    stack: 'node',
     lintCmd,
     typecheckCmd,
     testCmd,
     buildCmd,
-    devDb,
-    prodDb,
-    seedGuard,
     packageManager,
     hasLockfile,
+    pythonDepsFile: null,
+    ciCommands
+  };
+}
+
+function detectPythonStack(cwd, pyText) {
+  const pythonDepsFile = fileExists(cwd, 'requirements.txt')
+    ? 'requirements.txt'
+    : 'pyproject.toml';
+  const ciCommands = [];
+  if (pyText.includes('ruff')) {
+    ciCommands.push({ name: 'Lint', run: 'ruff check .' });
+  }
+  if (pyText.includes('mypy')) {
+    ciCommands.push({ name: 'Typecheck', run: 'mypy .' });
+  }
+  ciCommands.push({ name: 'Test', run: 'pytest' });
+
+  return {
+    stack: 'python',
+    lintCmd: 'ruff check .',
+    typecheckCmd: 'mypy . (o N/A si no usa tipado estático)',
+    testCmd: 'pytest',
+    buildCmd: 'N/A',
+    packageManager: null,
+    hasLockfile: false,
     pythonDepsFile,
     ciCommands
+  };
+}
+
+function detectGoStack() {
+  return {
+    stack: 'go',
+    lintCmd: 'go vet ./...',
+    typecheckCmd: 'go build ./...',
+    testCmd: 'go test ./...',
+    buildCmd: 'go build ./...',
+    packageManager: null,
+    hasLockfile: false,
+    pythonDepsFile: null,
+    ciCommands: [
+      { name: 'Vet', run: 'go vet ./...' },
+      { name: 'Test', run: 'go test ./...' },
+      { name: 'Build', run: 'go build ./...' }
+    ]
+  };
+}
+
+function detectRustStack() {
+  return {
+    stack: 'rust',
+    lintCmd: 'cargo clippy --all-targets',
+    typecheckCmd: 'cargo check',
+    testCmd: 'cargo test',
+    buildCmd: 'cargo build --release',
+    packageManager: null,
+    hasLockfile: false,
+    pythonDepsFile: null,
+    ciCommands: [
+      { name: 'Clippy', run: 'cargo clippy --all-targets' },
+      { name: 'Test', run: 'cargo test' },
+      { name: 'Build', run: 'cargo build' }
+    ]
+  };
+}
+
+function createGenericStackProfile() {
+  return {
+    stack: 'generic',
+    lintCmd: '<comando lint o N/A>',
+    typecheckCmd: '<comando typecheck o N/A>',
+    testCmd: '<comando tests>',
+    buildCmd: '<comando build o N/A>',
+    packageManager: null,
+    hasLockfile: false,
+    pythonDepsFile: null,
+    ciCommands: []
+  };
+}
+
+function resolveStackProfile({ cwd, pkg, pyText, hasGoMod, hasCargoToml }) {
+  if (pkg) return detectNodeStack(cwd, pkg);
+  if (fileExists(cwd, 'pyproject.toml') || fileExists(cwd, 'requirements.txt')) {
+    return detectPythonStack(cwd, pyText);
+  }
+  if (hasGoMod) return detectGoStack();
+  if (hasCargoToml) return detectRustStack();
+  return createGenericStackProfile();
+}
+
+export function detectProjectProfile(cwd) {
+  const pkg = readJsonIfExists(path.join(cwd, 'package.json'));
+  const pyText = (
+    `${readTextSafe(path.join(cwd, 'pyproject.toml'))}\n${readTextSafe(path.join(cwd, 'requirements.txt'))}`
+  ).toLowerCase();
+  const hasGoMod = fileExists(cwd, 'go.mod');
+  const goModText = hasGoMod ? readTextSafe(path.join(cwd, 'go.mod')).toLowerCase() : '';
+  const hasCargoToml = fileExists(cwd, 'Cargo.toml');
+  const cargoText = hasCargoToml ? readTextSafe(path.join(cwd, 'Cargo.toml')).toLowerCase() : '';
+
+  const fallbackName = path.basename(path.resolve(cwd));
+  const projectName = pkg && typeof pkg.name === 'string' && pkg.name.trim()
+    ? pkg.name.trim()
+    : fallbackName;
+
+  const stackProfile = resolveStackProfile({
+    cwd,
+    pkg,
+    pyText,
+    hasGoMod,
+    hasCargoToml
+  });
+  const hasPersistence = detectPersistence({
+    cwd,
+    pkg,
+    pyText,
+    goModText,
+    cargoText
+  });
+
+  return {
+    projectName,
+    ...stackProfile,
+    hasPersistence,
+    devDb: hasPersistence
+      ? 'Base de datos local/dev aislada (describir instancia, puerto o contenedor).'
+      : 'N/A (este proyecto no gestiona base de datos).',
+    prodDb: hasPersistence
+      ? 'Base de datos de producción independiente; solo migraciones versionadas tras backup verificado.'
+      : 'N/A (sin base de datos de producción).',
+    seedGuard: hasPersistence
+      ? 'Scripts de seed abortan si NODE_ENV/APP_ENV/ENVIRONMENT=production.'
+      : 'N/A (sin scripts de seed).'
   };
 }

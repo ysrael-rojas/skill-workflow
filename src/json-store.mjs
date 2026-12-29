@@ -6,9 +6,6 @@ import path from 'node:path';
  * Reads and parses a JSON file, distinguishing missing vs corrupted states.
  */
 export function readJsonState(filePath) {
-  if (!fs.existsSync(filePath)) {
-    return { status: 'missing', data: null };
-  }
   try {
     const raw = fs.readFileSync(filePath, 'utf8');
     const data = JSON.parse(raw);
@@ -19,6 +16,14 @@ export function readJsonState(filePath) {
     }
     return { status: 'corrupted', data: null, error };
   }
+}
+
+/**
+ * Reads and parses a JSON file, returning null when missing or corrupted.
+ */
+export function readJsonIfExists(filePath) {
+  const state = readJsonState(filePath);
+  return state.status === 'ok' ? state.data : null;
 }
 
 /**

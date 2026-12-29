@@ -6,7 +6,7 @@
   <title>Skill Workflow</title>
   <script src="/preload.js"></script>
   <link rel="stylesheet" href="/styles.css">
-  <script defer src="/app.js"></script>
+  <script type="module" src="/app.js"></script>
 </head>
 <body>
   <div id="shell" class="shell">
@@ -34,8 +34,8 @@
       </div>
 
       <nav class="tabs" role="tablist" aria-label="Secciones de Skill Workflow">
-        <button type="button" role="tab" class="tab active" data-group="flow" aria-selected="true">Flujo</button>
-        <button type="button" role="tab" class="tab" data-group="quality" aria-selected="false" tabindex="-1">Calidad y Wiki</button>
+        <button id="group-flow" type="button" role="tab" class="tab active" data-group="flow" aria-selected="true">Flujo</button>
+        <button id="group-quality" type="button" role="tab" class="tab" data-group="quality" aria-selected="false" tabindex="-1">Calidad y Wiki</button>
       </nav>
       <div id="subtabs" class="subtabs" role="tablist" aria-label="Subpestañas"></div>
     </header>
@@ -46,12 +46,12 @@
         <p class="muted">Abre el selector superior para elegir un repositorio o escribir su ruta absoluta.</p>
       </section>
 
-      <section id="tab-graph" class="tab-body active" role="tabpanel"></section>
-      <section id="tab-guide" class="tab-body" role="tabpanel"></section>
-      <section id="tab-log" class="tab-body" role="tabpanel"></section>
-      <section id="tab-doctor" class="tab-body" role="tabpanel"></section>
-      <section id="tab-wiki" class="tab-body" role="tabpanel"></section>
-      <section id="tab-commands" class="tab-body" role="tabpanel"></section>
+      <section id="tab-graph" class="tab-body active" role="tabpanel" aria-labelledby="subtab-graph"></section>
+      <section id="tab-guide" class="tab-body" role="tabpanel" aria-labelledby="subtab-guide"></section>
+      <section id="tab-log" class="tab-body" role="tabpanel" aria-labelledby="subtab-log"></section>
+      <section id="tab-doctor" class="tab-body" role="tabpanel" aria-labelledby="subtab-doctor"></section>
+      <section id="tab-wiki" class="tab-body" role="tabpanel" aria-labelledby="subtab-wiki"></section>
+      <section id="tab-commands" class="tab-body" role="tabpanel" aria-labelledby="subtab-commands"></section>
     </main>
   </div>
 

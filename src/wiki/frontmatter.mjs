@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { normalizeLf } from '../templates.mjs';
+import { stripHtmlComments } from './markdown.mjs';
 
 function unquoteScalar(value) {
   const trimmed = value.trim();
@@ -32,17 +33,18 @@ function parseYamlMini(yamlText) {
     }
 
     const kvMatch = line.match(/^([A-Za-z0-9_-]+):\s*(.*)$/);
-    if (kvMatch) {
-      const key = kvMatch[1];
-      const val = kvMatch[2].trim();
-      if (val === '[]' || val === '') {
-        data[key] = [];
-        currentListKey = key;
-      } else {
-        data[key] = unquoteScalar(val);
-        currentListKey = null;
-      }
+    if (!kvMatch) {
+      currentListKey = null;
+      continue;
+    }
+
+    const key = kvMatch[1];
+    const val = kvMatch[2].trim();
+    if (val === '[]' || val === '') {
+      data[key] = [];
+      currentListKey = key;
     } else {
+      data[key] = unquoteScalar(val);
       currentListKey = null;
     }
   }
@@ -70,23 +72,26 @@ export function parseFrontmatter(text) {
 
 export function stripFrontmatterAndComments(text) {
   const { body } = splitFrontmatter(text);
-  return body.replace(/<!--[\s\S]*?-->/g, '').trim();
+  return stripHtmlComments(body).trim();
 }
 
-export function collectMarkdownFiles(rootDir, baseDir = rootDir) {
-  const results = [];
-  if (!rootDir || !fs.existsSync(rootDir)) return results;
-
-  const entries = fs.readdirSync(rootDir, { withFileTypes: true });
+function collectMarkdownFilesInto(dir, baseDir, results) {
+  const entries = fs.readdirSync(dir, { withFileTypes: true });
   for (const entry of entries) {
-    const absPath = path.join(rootDir, entry.name);
+    const absPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      results.push(...collectMarkdownFiles(absPath, baseDir));
+      collectMarkdownFilesInto(absPath, baseDir, results);
     } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) {
       const relPath = path.relative(baseDir, absPath).replace(/\\/g, '/');
       results.push({ absPath, relPath });
     }
   }
+}
+
+export function collectMarkdownFiles(rootDir, baseDir = rootDir) {
+  const results = [];
+  if (!rootDir || !fs.existsSync(rootDir)) return results;
+  collectMarkdownFilesInto(rootDir, baseDir, results);
   return results.sort((a, b) => a.relPath.localeCompare(b.relPath));
 }
 
