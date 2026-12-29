@@ -10,7 +10,7 @@ import { readJsonIfExists } from '../update-check.mjs';
 const VALID_SUBCOMMANDS = ['on', 'off', 'status', 'commit', 'push', 'pr'];
 const VALID_SUBCOMMAND_SET = new Set(VALID_SUBCOMMANDS);
 
-function updateGuideManifest(cwd, enabled, flags = {}) {
+export function updateGuideManifest(cwd, enabled, flags = {}) {
   const manifestPath = path.join(cwd, '.agents', 'skill-workflow.json');
   const state = readJsonState(manifestPath);
   if (state.status === 'corrupted') {
@@ -184,6 +184,28 @@ function renderGuideText(data, sectionFilter, theme) {
   return lines.join('\n');
 }
 
+export function setGitGuideEnabled(cwd, enabled, flags = {}) {
+  const guard = assertSafeBranchForWrite(cwd, `${enabled ? 'activar' : 'desactivar'} gitGuide`);
+  if (!guard.ok) {
+    return {
+      ok: false,
+      error: guard.error,
+      branch: guard.branch
+    };
+  }
+  const res = updateGuideManifest(cwd, enabled, flags);
+  if (!res.ok) {
+    return res;
+  }
+  return {
+    ok: true,
+    gitGuide: Boolean(enabled),
+    dryRun: res.dryRun,
+    manifestPath: res.manifestPath,
+    created: res.created
+  };
+}
+
 export async function runGuide(subcommand = null, flags = {}, cwd = process.cwd()) {
   const normalized = typeof subcommand === 'string' ? subcommand.trim().toLowerCase() : null;
   if (normalized && !VALID_SUBCOMMAND_SET.has(normalized)) {
@@ -201,20 +223,13 @@ export async function runGuide(subcommand = null, flags = {}, cwd = process.cwd(
 
   if (normalized === 'on' || normalized === 'off') {
     const enabled = normalized === 'on';
-    const guard = assertSafeBranchForWrite(cwd, `${enabled ? 'activar' : 'desactivar'} gitGuide`);
-    if (!guard.ok) {
-      if (jsonOutput) {
-        console.log(JSON.stringify({ ok: false, error: guard.error, branch: guard.branch }, null, 2));
-      } else {
-        console.error(guard.error);
-      }
-      return 1;
-    }
-
-    const res = updateGuideManifest(cwd, enabled, flags);
+    const res = setGitGuideEnabled(cwd, enabled, flags);
     if (!res.ok) {
       if (jsonOutput) {
-        console.log(JSON.stringify({ ok: false, error: res.error }, null, 2));
+        const errPayload = res.branch
+          ? { ok: false, error: res.error, branch: res.branch }
+          : { ok: false, error: res.error };
+        console.log(JSON.stringify(errPayload, null, 2));
       } else {
         console.error(res.error);
       }

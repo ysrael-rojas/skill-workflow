@@ -20,6 +20,7 @@ Sistema de gobernanza **instalable desde GitHub en un comando** para trabajar co
 swf commands                                 # Referencia rápida en terminal (alias: list, cheat)
 swf status                                   # Resumen ejecutivo en 1 pantalla y siguiente paso
 swf install-global                           # Instalación global única (Capa A + Skill + hook)
+swf ui install                               # Panel UI interactivo (exclusivo de Antigravity)
 swf init                                     # Inicializa dev, AGENTS.md, changelog y .githooks/
 swf wiki status                              # Estado de la memoria persistente opcional (LLM Wiki)
 swf wiki search "<texto>"                    # Busca en la wiki (modo repo o external)
@@ -234,7 +235,8 @@ skill-workflow <comando> [opciones]   # o su alias corto: swf
 
 | Comando | Descripción | Opciones principales |
 |---|---|---|
-| `install-global` | Instala Capa A global (`always_on`), Skill global y hook `SessionStart`. | `--repo <owner/repo>`, `--with-claude`, `--with-wiki`, `--no-wiki`, `--no-hook` / `--no-hooks`, `--home <dir>`, `--dry-run`, `--color`, `--no-color`, `--json` |
+| `install-global` | Instala Capa A global (`always_on`), Skill global y hook `SessionStart`. | `--repo <owner/repo>`, `--with-claude`, `--with-wiki`, `--no-wiki`, `--with-ui`, `--no-ui`, `--no-hook` / `--no-hooks`, `--home <dir>`, `--dry-run`, `--color`, `--no-color`, `--json` |
+| `ui [subcmd]` | Gestiona el panel Sidecar UI interactivo **exclusivo para Antigravity** (grafo Git, Guía Git stepper, pill clicable `sidecar://skill-workflow/swf_panel/`). Subcomandos: `install`, `uninstall`, `status`. | `--home <dir>`, `--dry-run`, `--force`, `--color`, `--no-color`, `--json` |
 | `uninstall-global` | Revierte limpiamente el bloque marcado en `AGENTS.md`/`CLAUDE.md`, `hooks.json`, skills y runtime de `~/.skill-workflow/` (preserva `wikis/`). | `--home <dir>`, `--dry-run`, `--json` |
 | `init` | Inicializa el proyecto actual (`dev`, `AGENTS.md`, `docs/registro-cambios.md`, `.githooks/`, wizard en TTY). | `--yes` (`-y`), `--init-git`, `--force`, `--with-claude`, `--with-github`, `--with-env`, `--with-guide`, `--with-wiki`, `--no-wiki`, `--wiki-mode <repo\|external>`, `--no-hooks`, `--repo <owner/repo>`, `--home <dir>`, `--dry-run`, `--color`, `--no-color`, `--json` |
 | `update` | Actualiza Capa A local y hooks gestionados (bloquea en `main`/`master` y protege JSON corrupto) sin pisar tu perfil, tu changelog, `docs/wiki/` ni `gitGuide`. | `--repo <owner/repo>`, `--home <dir>`, `--dry-run`, `--color`, `--no-color`, `--json` |

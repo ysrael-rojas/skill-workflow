@@ -210,6 +210,16 @@ export async function runUninstallGlobal(flags = {}) {
     }
   }
 
+  // 4b. Plugin UI exclusivo para Antigravity
+  if (fs.existsSync(paths.geminiUiPluginDir)) {
+    if (!dryRun) {
+      fs.rmSync(paths.geminiUiPluginDir, { recursive: true, force: true });
+    }
+    removed.push(paths.geminiUiPluginDir);
+  } else {
+    skipped.push(`${paths.geminiUiPluginDir} (no existe)`);
+  }
+
   // 5. Archivos runtime gestionados dentro de ~/.skill-workflow/
   //    JAMÁS borrar ~/.skill-workflow/wikis/
   const runtimeFiles = [

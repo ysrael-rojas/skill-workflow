@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Skill Workflow">
+  <defs>
+    <linearGradient id="swf-bg" x1="16" y1="12" x2="112" y2="116" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="swf-accent" x1="32" y1="28" x2="96" y2="100" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="55%" stop-color="#6366f1"/>
+      <stop offset="100%" stop-color="#a855f7"/>
+    </linearGradient>
+  </defs>
+  <rect x="12" y="12" width="104" height="104" rx="26" fill="url(#swf-bg)" stroke="#475569" stroke-width="2.5"/>
+  <!-- Shield contour -->
+  <path d="M64 25 L94 37 V62 C94 81 80.5 96.5 64 103 C47.5 96.5 34 81 34 62 V37 Z" fill="none" stroke="url(#swf-accent)" stroke-width="5" stroke-linejoin="round"/>
+  <!-- dev -> main branch flow -->
+  <path d="M51 48 V78" fill="none" stroke="#94a3b8" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M77 50 C77 65 51 61 51 78" fill="none" stroke="#38bdf8" stroke-width="4.5" stroke-linecap="round"/>
+  <!-- Branch nodes -->
+  <circle cx="51" cy="48" r="6.5" fill="#f8fafc" stroke="#1e293b" stroke-width="2"/>
+  <circle cx="77" cy="48" r="6.5" fill="#38bdf8" stroke="#1e293b" stroke-width="2"/>
+  <circle cx="51" cy="78" r="7" fill="#a855f7" stroke="#f8fafc" stroke-width="2"/>
+</svg>

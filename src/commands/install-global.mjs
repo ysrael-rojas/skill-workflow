@@ -21,6 +21,10 @@ import {
   shouldUseColor
 } from '../ui.mjs';
 import { readJsonIfExists } from '../update-check.mjs';
+import {
+  installAntigravityUiPlugin,
+  uninstallAntigravityUiPlugin
+} from './ui.mjs';
 
 const CLAUDE_HOOK_MARKER = '.skill-workflow/session-start-hook.mjs';
 
@@ -139,9 +143,21 @@ export async function runInstallGlobal(flags = {}) {
   const noHook = Boolean(flags['no-hook'] || flags['no-hooks']);
   const withWikiFlag = Boolean(flags['with-wiki']);
   const noWikiFlag = Boolean(flags['no-wiki']);
+  const withUiFlag = Boolean(flags['with-ui']);
+  const noUiFlag = Boolean(flags['no-ui']);
 
   if (withWikiFlag && noWikiFlag) {
     const msg = 'No puedes usar --with-wiki y --no-wiki al mismo tiempo.';
+    if (jsonOutput) {
+      console.log(JSON.stringify({ ok: false, error: msg }, null, 2));
+    } else {
+      console.error(msg);
+    }
+    return 1;
+  }
+
+  if (withUiFlag && noUiFlag) {
+    const msg = 'No puedes usar --with-ui y --no-ui al mismo tiempo.';
     if (jsonOutput) {
       console.log(JSON.stringify({ ok: false, error: msg }, null, 2));
     } else {
@@ -166,6 +182,20 @@ export async function runInstallGlobal(flags = {}) {
     wikiEnabled = await askConfirm(
       '¿Deseas instalar también el módulo opcional de memoria persistente (LLM Wiki)?',
       { defaultYes: false }
+    );
+  }
+
+  let uiEnabled = false;
+  if (withUiFlag) {
+    uiEnabled = true;
+  } else if (noUiFlag) {
+    uiEnabled = false;
+  } else if (typeof existingMeta?.uiEnabled === 'boolean') {
+    uiEnabled = existingMeta.uiEnabled;
+  } else if (isInteractive({ flags }) && fs.existsSync(paths.geminiConfigDir)) {
+    uiEnabled = await askConfirm(
+      '¿Deseas instalar también el panel UI interactivo exclusivo para Antigravity?',
+      { defaultYes: true }
     );
   }
 
@@ -246,6 +276,22 @@ export async function runInstallGlobal(flags = {}) {
     }
   }
 
+  // 3c. Plugin UI exclusivo para Antigravity (nunca se instala en Claude Code ni ~/.agents)
+  if (uiEnabled) {
+    const uiRes = installAntigravityUiPlugin({ ...flags, force: true });
+    if (uiRes.ok) {
+      actions.push(`Plugin UI exclusivo de Antigravity instalado: ${uiRes.pluginDir}`);
+      warnings.push(...uiRes.warnings);
+    } else {
+      warnings.push(`No se pudo instalar el plugin UI de Antigravity: ${uiRes.error}`);
+    }
+  } else if (noUiFlag && fs.existsSync(paths.geminiUiPluginDir)) {
+    const uiRes = uninstallAntigravityUiPlugin(flags);
+    if (uiRes.removed) {
+      actions.push(`Plugin UI de Antigravity eliminado: ${uiRes.pluginDir}`);
+    }
+  }
+
   // 4. Hook autocontenido y meta.json en ~/.skill-workflow/
   const srcHookPath = path.join(PACKAGE_ROOT, 'src', 'hooks', 'session-start-hook.mjs');
   const hookCode = fs.readFileSync(srcHookPath, 'utf8');
@@ -257,12 +303,13 @@ export async function runInstallGlobal(flags = {}) {
     repo,
     installedAt: new Date().toISOString(),
     autoUpdate: false,
-    wikiEnabled
+    wikiEnabled,
+    uiEnabled
   };
   if (!dryRun) {
     writeJsonAtomic(paths.metaJson, meta);
   }
-  actions.push(`Estado global guardado: ${paths.metaJson} (wikiEnabled: ${wikiEnabled})`);
+  actions.push(`Estado global guardado: ${paths.metaJson} (wikiEnabled: ${wikiEnabled}, uiEnabled: ${uiEnabled})`);
 
   // 5. Registrar SessionStart en ~/.gemini/config/hooks.json y ~/.claude/settings.json
   if (!noHook) {
@@ -324,6 +371,7 @@ export async function runInstallGlobal(flags = {}) {
           dryRun,
           repo,
           wikiEnabled,
+          uiEnabled,
           hooksRegistered: !noHook,
           actions,
           warnings

@@ -78,8 +78,59 @@ function resolveNextStep({ git, workingTree, divergence, wikiSummary }) {
   };
 }
 
-export async function runStatus(flags = {}, cwd = process.cwd()) {
-  const jsonOutput = Boolean(flags.json);
+const SIGNIFICANT_PATH_RE = /(?:^|\/)(?:package(?:-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|Dockerfile|docker-compose[^/]*|\.github\/|\.githooks\/|prisma\/|migrations?\/|schema\.|CONTRACT\.md$|skill-workflow\.json$|\.env|.*\.sql$|src\/|bin\/|plugins\/|api\/|lib\/|server\/)/i;
+const DOC_OR_TEST_RE = /(?:^|\/)(?:README\.md|CHANGELOG\.md|docs\/|.*\.md$|test\/|tests\/|.*\.test\.|.*\.spec\.)/i;
+
+export function computeTriageEstimate(workingTree = { files: [], sensitiveFiles: [] }, git = {}) {
+  const files = Array.isArray(workingTree.files) ? workingTree.files : [];
+  const sensitiveFiles = Array.isArray(workingTree.sensitiveFiles) ? workingTree.sensitiveFiles : [];
+  if (files.length === 0) {
+    return {
+      level: 'none',
+      label: 'Sin cambios pendientes',
+      fileCount: 0,
+      reasons: []
+    };
+  }
+
+  const reasons = [];
+  if (git.currentBranch === 'main' || git.currentBranch === 'master') {
+    reasons.push(`Rama protegida "${git.currentBranch}" (cambia a dev antes de editar).`);
+  }
+  if (sensitiveFiles.length > 0) {
+    reasons.push(`Archivos sensibles detectados (${sensitiveFiles.length}).`);
+  }
+  if (files.length > 2) {
+    reasons.push(`Alcance de ${files.length} archivos (> 2 archivos).`);
+  }
+
+  const significantHits = files
+    .map((f) => String(f.path || '').replace(/\\/g, '/'))
+    .filter((p) => p && SIGNIFICANT_PATH_RE.test(p) && !DOC_OR_TEST_RE.test(p));
+
+  if (significantHits.length > 0) {
+    const sample = significantHits.slice(0, 3).join(', ');
+    reasons.push(`Impacto en código/config/infraestructura (${sample}${significantHits.length > 3 ? ', ...' : ''}).`);
+  }
+
+  if (reasons.length > 0) {
+    return {
+      level: 'significant',
+      label: 'Cambio significativo',
+      fileCount: files.length,
+      reasons
+    };
+  }
+
+  return {
+    level: 'micro',
+    label: 'Micro-cambio probable',
+    fileCount: files.length,
+    reasons: [`Solo ${files.length} archivo(s) de documentación, copy o test aislado sin impacto crítico.`]
+  };
+}
+
+export function collectStatusData(flags = {}, cwd = process.cwd()) {
   const git = inspectGitStatus(cwd);
   const workingTree = git.isRepo
     ? inspectWorkingTree(cwd)
@@ -105,26 +156,41 @@ export async function runStatus(flags = {}, cwd = process.cwd()) {
     git.hooksPath === '.githooks' &&
     fs.existsSync(path.join(cwd, '.githooks', 'pre-commit'));
   const nextStep = resolveNextStep({ git, workingTree, divergence, wikiSummary });
+  const triage = computeTriageEstimate(workingTree, git);
 
-  const payload = {
-    version: PACKAGE_VERSION,
-    projectVersion: manifest?.version || null,
-    isRepo: git.isRepo,
-    hasCommits: git.hasCommits,
-    branch: git.currentBranch,
-    hooksActive,
-    gitignoreProtected,
-    branchSync: divergence,
-    workingTree: {
-      total: workingTree.files.length,
-      staged: workingTree.staged.length,
-      unstaged: workingTree.unstaged.length,
-      untracked: workingTree.untracked.length,
-      sensitiveFiles: workingTree.sensitiveFiles
-    },
-    wiki: wikiSummary,
-    nextStep
+  return {
+    git,
+    workingTree,
+    divergence,
+    wikiSummary,
+    manifest,
+    payload: {
+      version: PACKAGE_VERSION,
+      projectVersion: manifest?.version || null,
+      isRepo: git.isRepo,
+      hasCommits: git.hasCommits,
+      branch: git.currentBranch,
+      hooksActive,
+      gitignoreProtected,
+      branchSync: divergence,
+      workingTree: {
+        total: workingTree.files.length,
+        staged: workingTree.staged.length,
+        unstaged: workingTree.unstaged.length,
+        untracked: workingTree.untracked.length,
+        sensitiveFiles: workingTree.sensitiveFiles
+      },
+      wiki: wikiSummary,
+      triage,
+      nextStep
+    }
   };
+}
+
+export async function runStatus(flags = {}, cwd = process.cwd()) {
+  const jsonOutput = Boolean(flags.json);
+  const { git, workingTree, divergence, wikiSummary, manifest, payload } = collectStatusData(flags, cwd);
+  const { hooksActive, gitignoreProtected, nextStep } = payload;
 
   if (jsonOutput) {
     console.log(JSON.stringify(payload, null, 2));

@@ -9,3 +9,11 @@
 ## [2026-12-28] bootstrap | Compilación inicial desde el repositorio v1.7.0
 - Páginas: `index.md`, `architecture.md`, `decisions/README.md`, `decisions/001-llm-wiki-replaces-engram.md`, `gotchas.md`
 - Motivo: Documentar arquitectura modular (`src/wiki/`, `src/security-rules.mjs`, `src/json-store.mjs`, `src/semver.mjs`, `src/ui.mjs`, `SessionStart` dual-host), ADR-001 (reemplazo de Engram) e invariantes `G-001`/`G-002`.
+
+## [2026-12-28] compile | Panel UI MCP App exclusivo de Antigravity (`swf ui`)
+- Páginas: `architecture.md`, `log.md`
+- Motivo: Documentar el plugin MCP App exclusivo de Antigravity (`plugins/antigravity/`, `ui-src/`, `src/commands/ui.mjs`), helpers puros extraídos en `src/commands/`, navegación agrupada (`Flujo` / `Calidad y Wiki`) y aviso `SessionStart` solo para host Antigravity.
+
+## [2026-12-29] supersede | Migración a Sidecar UI estilo Swarm + Grafo Git (`sidecar://skill-workflow/swf_panel/`)
+- Páginas: `architecture.md`, `log.md`
+- Motivo: Reemplazar el MCP App v1 por el Sidecar UI nativo de Antigravity con 0 dependencias totales, pill clicable al pie del chat, grafo SVG interactivo (`src/git-graph.mjs`), Guía Git tipo stepper, polling `Live` con `etag` y actualización in-place segura en Windows.

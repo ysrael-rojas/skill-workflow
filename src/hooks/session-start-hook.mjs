@@ -528,6 +528,58 @@ function resolveWikiBlock(cwd, homeDir, projectManifest) {
   return '';
 }
 
+function hasAntigravityUiPlugin(homeDir) {
+  const pluginRoot = path.join(homeDir, '.gemini', 'config', 'plugins', 'skill-workflow');
+  return (
+    fs.existsSync(path.join(pluginRoot, 'plugin.json')) &&
+    fs.existsSync(path.join(pluginRoot, 'sidecars', 'swf_panel', 'sidecar.json'))
+  );
+}
+
+function recordActiveWorkspace(homeDir, cwd, payload) {
+  if (!cwd || typeof cwd !== 'string') return;
+  try {
+    if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) return;
+    let absCwd = path.resolve(cwd);
+    try {
+      absCwd = fs.realpathSync(absCwd);
+    } catch {
+      // Mantener absCwd
+    }
+    const stateDir = path.join(homeDir, '.skill-workflow');
+    const filePath = path.join(stateDir, 'active-workspaces.json');
+    const existing = readJsonSafe(filePath);
+    const prevRecent = Array.isArray(existing?.recentWorkspaces)
+      ? existing.recentWorkspaces.filter((p) => typeof p === 'string' && p.trim())
+      : [];
+    const normKey = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
+    const key = normKey(absCwd);
+    const recentWorkspaces = [
+      absCwd,
+      ...prevRecent.filter((p) => normKey(p) !== key)
+    ].slice(0, 15);
+    const byConversation = existing?.byConversation && typeof existing.byConversation === 'object' && !Array.isArray(existing.byConversation)
+      ? { ...existing.byConversation }
+      : {};
+    const convId = payload?.conversationId || payload?.conversation_id || payload?.sessionId || payload?.session_id;
+    if (typeof convId === 'string' && convId.trim()) {
+      byConversation[convId.trim()] = absCwd;
+    }
+    const data = {
+      lastWorkspace: absCwd,
+      recentWorkspaces,
+      byConversation,
+      updatedAt: new Date().toISOString()
+    };
+    fs.mkdirSync(stateDir, { recursive: true });
+    const tmpPath = `${filePath}.${process.pid}.tmp`;
+    fs.writeFileSync(tmpPath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+    fs.renameSync(tmpPath, filePath);
+  } catch {
+    // No bloquear SessionStart si el filesystem no es escribible.
+  }
+}
+
 function isClaudeCodeHost(payload) {
   const hostIdx = process.argv.indexOf('--host');
   if (hostIdx !== -1 && process.argv[hostIdx + 1] === 'claude') {
@@ -605,10 +657,18 @@ async function main() {
     }
   }
 
+  const claudeHost = isClaudeCodeHost(payload);
+  if (!claudeHost && usesSkillWorkflow(cwd, projectManifest)) {
+    recordActiveWorkspace(homeDir, cwd, payload);
+  }
   const guideEnabled = Boolean(projectManifest && projectManifest.gitGuide === true);
   const wikiBlock = resolveWikiBlock(cwd, homeDir, projectManifest);
+  const uiPluginAvailable =
+    !claudeHost &&
+    usesSkillWorkflow(cwd, projectManifest) &&
+    hasAntigravityUiPlugin(homeDir);
 
-  if (updateNotices.length === 0 && gitNotices.length === 0 && !guideEnabled && !wikiBlock) {
+  if (updateNotices.length === 0 && gitNotices.length === 0 && !guideEnabled && !wikiBlock && !uiPluginAvailable) {
     process.stdout.write('{}\n');
     return;
   }
@@ -633,12 +693,18 @@ async function main() {
     );
   }
 
+  if (uiPluginAvailable) {
+    segments.push(
+      '[skill-workflow] Panel UI exclusivo de Antigravity disponible: al finalizar respuestas relevantes (sin abrir el panel automáticamente), incluye el pill clicable [Skill Workflow](sidecar://skill-workflow/swf_panel/) al pie de tu mensaje para que el usuario abra la vista lateral cuando quiera.'
+    );
+  }
+
   const baseInstruction = segments.join(' ');
   const instruction = baseInstruction && wikiBlock
     ? `${baseInstruction}\n\n${wikiBlock}`
     : (wikiBlock || baseInstruction);
 
-  const output = isClaudeCodeHost(payload)
+  const output = claudeHost
     ? {
         hookSpecificOutput: {
           hookEventName: 'SessionStart',
