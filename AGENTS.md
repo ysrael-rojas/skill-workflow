@@ -44,3 +44,4 @@ Este repositorio sigue el **Contrato Universal de Desarrollo de Software (`skill
 
 ## Referencia local del contrato
 - Reglas completas (Capa A): `.agents/rules/contract.md`
+

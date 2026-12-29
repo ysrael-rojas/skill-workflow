@@ -21,3 +21,15 @@
 ## [2026-12-29] compile | Refactorización Clean Code completa (6 fases)
 - Páginas: `architecture.md`, `log.md`
 - Motivo: Documentar corrección de 9 Blockers, infraestructura compartida (`src/commands/_shared/`), descomposición modular (`src/cli/`, `src/git/`, `src/commands/wiki/`, `src/wiki/{markdown,lifecycle,gotchas}.mjs`), hook `SessionStart` reorganizado en 6 secciones sin imports relativos, Sidecar UI modularizado en ES modules (`client/*`, `server/*`, 0 `innerHTML`/`esc()`), y esquema unificado de `wiki lint --json` cuando `disabled: true`.
+
+## [2026-12-29] compile | Gotcha [G-003] Firma top-level y paridad de seguridad en session-start-hook.mjs
+- Tipo: `gotcha` en `gotchas.md`
+- Fuentes: `src/hooks/session-start-hook.mjs`, `src/wiki/registry.mjs`, `test/v160.test.mjs`
+
+## [2026-12-29] compile | Gotcha [G-004] Esquema hooks.json de Antigravity y preservacion de hooks de terceros en Claude
+- Tipo: `gotcha` en `gotchas.md`
+- Fuentes: `src/commands/_shared/global-hooks.mjs`, `test/cli.test.mjs`, `test/v170.test.mjs`
+
+## [2026-12-29] compile | Gotcha [G-005] Empaquetado sincronizado del Sidecar UI ES modules sin bundler
+- Tipo: `gotcha` en `gotchas.md`
+- Fuentes: `src/commands/ui.mjs`, `plugins/antigravity/sidecars/swf_panel/main.mjs`, `scripts/check.mjs`
