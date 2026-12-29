@@ -41,6 +41,6 @@ CLI y Agent Skills en Node.js `>= 18` ESM con **0 dependencias** (`dependencies`
 
 ## 5. Sidecar UI Antigravity (`plugins/antigravity/sidecars/swf_panel/`)
 - Instalado vía `swf ui install` / `swf install-global --with-ui` (copia recursiva in-place en `src/commands/ui.mjs`; nunca en `~/.claude`/`~/.agents`).
-- `main.mjs`: allowlist estático (`styles.css`, `app.js`, `client/**/*.js`) para `SidecarApp` y standalone, `readJsonBody` (`400`/`413`).
+- `main.mjs`: ensambla los módulos `client/*.js` + `app.js` en un único script IIFE clásico en `GET /app.js` (compatible con `SafeContentFrame`/`blob:` sin `type="module"`), `readJsonBody` (`400`/`413`).
 - `server-core.mjs` + `server/{runtime-loader,workspaces,payloads,clipboard}.mjs`: `withWorkspace`, `400` validación vs `403` rama protegida.
-- Cliente ES modules sin bundler (`client/{state,api,dom}.js` + `client/views/{header,graph,guide,log,doctor,wiki,commands}.js`): **0 `innerHTML`/`esc()`**, `svgEl`, guardas anti-*stale-response*, `isSafeHttpUrl` y `switchProject` con fetch previo.
+- Cliente modular sin bundler (`client/{state,api,dom}.js` + `client/views/{header,graph,guide,log,doctor,wiki,commands}.js`, IIFE `((swf)=>{...})(swf)`): **0 `innerHTML`/`esc()`**, `svgEl`, guardas anti-*stale-response*, `isSafeHttpUrl` y `switchProject` con fetch previo.

@@ -41,7 +41,15 @@
 - **Fuentes:** `src/commands/ui.mjs`, `plugins/antigravity/sidecars/swf_panel/main.mjs`, `scripts/check.mjs`
 - **Detalle:** Al anadir o mover modulos en plugins/antigravity/sidecars/swf_panel/{client,server}/, mantener sincronizados tres puntos: copia recursiva in-place en src/commands/ui.mjs, allowlist dinamico buildStaticAssetMap en main.mjs (evita path traversal) y verificacion de sintaxis .mjs/.js en scripts/check.mjs.
 
+### [G-006] Sidecar UI de Antigravity debe servir JS clasico (sin script type=module)
+- **Tipo:** gotcha
+- **Estado:** open
+- **Fecha:** 2026-12-29
+- **Fuentes:** `plugins/antigravity/sidecars/swf_panel/index.html`, `plugins/antigravity/sidecars/swf_panel/main.mjs`, `plugins/antigravity/sidecars/swf_panel/app.js`
+- **Detalle:** Antigravity renderiza sidecars dentro de un SafeContentFrame (blob:) donde <script type=module> con imports relativos ./client/* falla en silencio dejando la UI congelada en Cargando estado. Mantener modulos client/* en formato IIFE clasico ((swf)=>{...})(swf) ensamblados por main.mjs en GET /app.js y cargados con <script src=/app.js>.
+
 ## Resueltas / Promovidas
+
 
 
 

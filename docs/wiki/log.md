@@ -33,3 +33,7 @@
 ## [2026-12-29] compile | Gotcha [G-005] Empaquetado sincronizado del Sidecar UI ES modules sin bundler
 - Tipo: `gotcha` en `gotchas.md`
 - Fuentes: `src/commands/ui.mjs`, `plugins/antigravity/sidecars/swf_panel/main.mjs`, `scripts/check.mjs`
+
+## [2026-12-29] compile | Gotcha [G-006] Sidecar UI de Antigravity debe servir JS clasico (sin script type=module)
+- Tipo: `gotcha` en `gotchas.md`
+- Fuentes: `plugins/antigravity/sidecars/swf_panel/index.html`, `plugins/antigravity/sidecars/swf_panel/main.mjs`, `plugins/antigravity/sidecars/swf_panel/app.js`

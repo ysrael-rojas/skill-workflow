@@ -1,6 +1,6 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import http from 'node:http';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSidecarHandlers } from './server-core.mjs';
 
@@ -12,29 +12,28 @@ const CSS_CONTENT_TYPE = 'text/css; charset=utf-8';
 const HTML_CONTENT_TYPE = 'text/html; charset=utf-8';
 const JSON_CONTENT_TYPE = 'application/json; charset=utf-8';
 
-function collectClientJsFiles(baseDir, currentDir, entries) {
-  if (!existsSync(currentDir)) return;
-  for (const dirent of readdirSync(currentDir, { withFileTypes: true })) {
-    const fullPath = join(currentDir, dirent.name);
-    if (dirent.isDirectory()) {
-      collectClientJsFiles(baseDir, fullPath, entries);
-    } else if (dirent.isFile() && dirent.name.endsWith('.js')) {
-      const relPath = relative(baseDir, fullPath).replace(/\\/g, '/');
-      entries[`/${relPath}`] = [relPath, JS_CONTENT_TYPE];
-    }
-  }
-}
+// Served as one classic IIFE script on GET /app.js so Antigravity SafeContentFrame
+// (blob:) works without relative ES module imports.
+const CLIENT_BUNDLE_FILES = [
+  'client/state.js',
+  'client/api.js',
+  'client/dom.js',
+  'client/views/header.js',
+  'client/views/graph.js',
+  'client/views/guide.js',
+  'client/views/log.js',
+  'client/views/doctor.js',
+  'client/views/wiki.js',
+  'client/views/commands.js',
+  'app.js'
+];
 
-/**
- * Builds an explicit startup allowlist for static assets (zero runtime path traversal).
- */
-function buildStaticAssetMap(baseDir) {
-  const assets = {
-    '/styles.css': ['styles.css', CSS_CONTENT_TYPE],
-    '/app.js': ['app.js', JS_CONTENT_TYPE]
-  };
-  collectClientJsFiles(baseDir, join(baseDir, 'client'), assets);
-  return assets;
+function assembleClientBundle(baseDir) {
+  const sections = CLIENT_BUNDLE_FILES.map((relPath) => {
+    const source = readFileSync(join(baseDir, relPath), 'utf8');
+    return `/* --- ${relPath} --- */\n${source}`;
+  });
+  return `(() => {\n'use strict';\nconst swf = { views: {} };\n\n${sections.join('\n\n')}\n})();\n`;
 }
 
 function parseArg(name) {
@@ -90,15 +89,13 @@ function readJsonBody(req) {
   });
 }
 
-function startSdkServer({ sdk, core, staticAssets, baseDir }) {
+function startSdkServer({ sdk, core, baseDir }) {
   const { SidecarApp, Response } = sdk;
   const app = new SidecarApp();
 
   app.page('/', () => readFileSync(join(baseDir, 'index.html'), 'utf-8'));
-
-  for (const [route, [relFile, contentType]] of Object.entries(staticAssets)) {
-    app.api(route, () => new Response(readFileSync(join(baseDir, relFile), 'utf-8'), { contentType }), 'GET');
-  }
+  app.api('/styles.css', () => new Response(readFileSync(join(baseDir, 'styles.css'), 'utf-8'), { contentType: CSS_CONTENT_TYPE }), 'GET');
+  app.api('/app.js', () => new Response(assembleClientBundle(baseDir), { contentType: JS_CONTENT_TYPE }), 'GET');
 
   for (const [key, handler] of Object.entries(core.routes)) {
     const [method, route] = key.split(' ');
@@ -126,7 +123,7 @@ function writeJson(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-function startStandaloneServer({ core, staticAssets, baseDir, port }) {
+function startStandaloneServer({ core, baseDir, port }) {
   const server = http.createServer(async (req, res) => {
     const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
     const pathname = reqUrl.pathname;
@@ -144,10 +141,15 @@ function startStandaloneServer({ core, staticAssets, baseDir, port }) {
       return;
     }
 
-    if (method === 'GET' && Object.hasOwn(staticAssets, pathname)) {
-      const [relFile, contentType] = staticAssets[pathname];
-      res.writeHead(200, { 'Content-Type': contentType });
-      res.end(readFileSync(join(baseDir, relFile), 'utf-8'));
+    if (method === 'GET' && pathname === '/styles.css') {
+      res.writeHead(200, { 'Content-Type': CSS_CONTENT_TYPE });
+      res.end(readFileSync(join(baseDir, 'styles.css'), 'utf-8'));
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/app.js') {
+      res.writeHead(200, { 'Content-Type': JS_CONTENT_TYPE });
+      res.end(assembleClientBundle(baseDir));
       return;
     }
 
@@ -183,7 +185,6 @@ function startStandaloneServer({ core, staticAssets, baseDir, port }) {
   process.on('SIGINT', shutdown);
 }
 
-const staticAssets = buildStaticAssetMap(__dirname);
 const core = await createSidecarHandlers({ homeOverride: parseArg('--home') });
 
 let sdk = null;
@@ -197,9 +198,9 @@ try {
 }
 
 if (sdk && typeof sdk.SidecarApp === 'function') {
-  startSdkServer({ sdk, core, staticAssets, baseDir: __dirname });
+  startSdkServer({ sdk, core, baseDir: __dirname });
 } else {
   const rawPort = parseArg('--port');
   const port = rawPort !== undefined ? Number.parseInt(rawPort, 10) : DEFAULT_STANDALONE_PORT;
-  startStandaloneServer({ core, staticAssets, baseDir: __dirname, port });
+  startStandaloneServer({ core, baseDir: __dirname, port });
 }
