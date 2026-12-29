@@ -37,3 +37,10 @@ sources:
 - Soporta protocolo **Antigravity** (`injectSteps`) y **Claude Code** (`--host claude` / `hookSpecificOutput`).
 - Replica `canonicalizeProjectPath`, aislamiento exacto de `trusted` en modo `repo`, validación de contención de `manifest.wiki.path` y `compareSemver` SemVer 2.0.0.
 - Envuelve el extracto de `index.md` en `<wiki_index untrusted="true">` para mitigar *prompt injection* en repositorios clonados.
+- Avisa sobre el pill clicable `[Skill Workflow](sidecar://skill-workflow/swf_panel/)` y registra el workspace activo en `~/.skill-workflow/active-workspaces.json` **únicamente en host Antigravity** cuando el plugin sidecar está instalado (nunca con `--host claude`).
+
+## 5. Plugin Sidecar UI exclusivo de Antigravity (`plugins/antigravity/sidecars/swf_panel/`, `src/git-graph.mjs`, `src/commands/ui.mjs`)
+- **Exclusivo para Antigravity:** instalado en `~/.gemini/config/plugins/skill-workflow/` vía `swf ui install` o `swf install-global --with-ui`; nunca se instala en `~/.claude/` ni `~/.agents/`. Usa `SIDECAR_UI_ENTRYPOINT_AUX_PANE` y habilita el pill clicable `[Skill Workflow](sidecar://skill-workflow/swf_panel/)` al pie del chat sin auto-abrir el panel.
+- **0 dependencias totales (ni en `dependencies` ni en `devDependencies`):** `main.mjs` carga `sidecar_sdk` en Antigravity (o cae a `node:http` en modo standalone/tests) y `server-core.mjs` reutiliza los helpers puros de `src/commands/` y `src/git-graph.mjs` con copia `runtime/` in-place (sin `rmSync` previo, evitando `EPERM` en Windows).
+- **UI estilo Swarm (`index.html`, `styles.css`, `app.js`):** monocromática con tokens del host vía `/preload.js`, indicador `Live` con polling `etag`, 2 pestañas principales con subpestañas — **Flujo** (`Grafo` SVG interactivo de gobernanza Git, `Guía Git` stepper, `Micro-log`) y **Calidad y Wiki** (`Auditoría`, `Wiki`, `Comandos`).
+- **Seguridad:** portapapeles con fallback 3 niveles (`clipboard` → `execCommand` → `POST /api/clipboard`), bloqueo de escrituras (`git-guide`, `log`, `wiki/toggle` modo `repo`) en ramas `main`/`master`, y escape estricto (`esc()`/`textContent`) en SVG y DOM.

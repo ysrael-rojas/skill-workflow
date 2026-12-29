@@ -38,6 +38,7 @@ Do not activate when the user explicitly overrides the branch policy for an exte
 | Significant change (logic, DB, API, deps, CI/CD, env, >2 files, or doubt) | Read-only research -> questions -> written plan -> explicit approval -> implement on `dev` -> full verify |
 | Project has `gitGuide: true` in `.agents/skill-workflow.json` | Include recommended commit message, branch commands, and PR title/body (`gh` + GitHub Web) or suggest `swf guide` without auto-committing/pushing |
 | Project enables optional LLM Wiki (`docs/wiki/` or external) | Use `swf wiki` (`init`, `status`, `context`, `lint`, `on`, `off`, `review`, `add`, `resolve`, `search`, `migrate`, `path`, `prune`) and delegate compilation rules to the `llm-wiki` skill |
+| Host is Antigravity and sidecar UI plugin `skill-workflow/swf_panel` is enabled | Exclusively in Antigravity, include the clickable pill `[Skill Workflow](sidecar://skill-workflow/swf_panel/)` at the end of relevant replies (do not auto-open the side pane) |
 | Release `dev -> main` or emergency `hotfix/*` | Follow `references/release-checklist.md` |
 
 ## Execution Steps
@@ -47,6 +48,7 @@ Do not activate when the user explicitly overrides the branch policy for an exte
 3. If initializing or auditing a repo, prefer running `skill-workflow init` / `skill-workflow doctor` (or mirror Layer B `AGENTS.md`, `docs/registro-cambios.md`, and `.githooks/`).
 4. Execute triage (micro-change vs significant) and follow the corresponding protocol in `references/contract.md`.
 5. On completion, run project verification commands (`lint`, `typecheck`, `test`, `build`) and report exact results.
+6. Exclusively in Antigravity, when the sidecar UI plugin `skill-workflow/swf_panel` is installed, end relevant responses with the clickable pill `[Skill Workflow](sidecar://skill-workflow/swf_panel/)` so the user can open the side panel on click (without forcing it open).
 
 ## Output Contract
 

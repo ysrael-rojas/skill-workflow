@@ -38,6 +38,8 @@ const FLAG_DESCRIPTIONS = {
   'with-guide': { value: null, desc: 'Activa el modo guía Git/PR automático desde init (por defecto apagado).' },
   'with-wiki': { value: null, desc: 'Activa/instala el módulo opcional de memoria persistente (LLM Wiki).' },
   'no-wiki': { value: null, desc: 'Omite o desactiva la instalación del módulo opcional LLM Wiki.' },
+  'with-ui': { value: null, desc: 'Instala el panel UI interactivo exclusivo para Antigravity.' },
+  'no-ui': { value: null, desc: 'Omite o desinstala el panel UI interactivo de Antigravity.' },
   'wiki-mode': { value: '<repo|external>', desc: 'Modo de almacenamiento de la wiki en init (repo en docs/wiki/ o external).' },
   mode: { value: '<repo|external>', desc: 'Modo de almacenamiento de la wiki (repo en docs/wiki/ o external).' },
   to: { value: '<repo|external>', desc: 'Modo destino para migrar la wiki (repo o external).' },
@@ -69,6 +71,42 @@ const FLAG_DESCRIPTIONS = {
   color: { value: null, desc: 'Fuerza colores ANSI en terminal.' },
   'no-color': { value: null, desc: 'Desactiva colores ANSI en terminal.' },
   json: { value: null, desc: 'Salida estructurada en JSON (sin colores).' },
+  ui: {
+    name: 'ui',
+    aliases: [],
+    usage: 'swf ui [install|uninstall|status] [opciones]',
+    short: 'Gestiona el panel UI interactivo exclusivo de Antigravity.',
+    summary: 'Instala, desinstala o consulta el estado del plugin Sidecar UI de skill-workflow en ~/.gemini/config/plugins/skill-workflow/ (exclusivo para Antigravity; habilita el pill clicable sidecar://skill-workflow/swf_panel/).',
+    flags: ['home', 'dry-run', 'force', 'color', 'no-color', 'json', 'help'],
+    subcommands: [
+      {
+        name: 'install',
+        usage: 'swf ui install [opciones]',
+        desc: 'Instala o actualiza el plugin UI interactivo exclusivo para Antigravity.',
+        flags: ['home', 'dry-run', 'force', 'color', 'no-color', 'json', 'help'],
+        examples: ['swf ui install', 'swf ui install --dry-run']
+      },
+      {
+        name: 'uninstall',
+        usage: 'swf ui uninstall [opciones]',
+        desc: 'Elimina el plugin UI de Antigravity sin tocar skills ni wikis.',
+        flags: ['home', 'dry-run', 'color', 'no-color', 'json', 'help'],
+        examples: ['swf ui uninstall', 'swf ui uninstall --dry-run']
+      },
+      {
+        name: 'status',
+        usage: 'swf ui status [opciones]',
+        desc: 'Muestra si el plugin UI de Antigravity está instalado y actualizado.',
+        flags: ['home', 'color', 'no-color', 'json', 'help'],
+        examples: ['swf ui status', 'swf ui status --json']
+      }
+    ],
+    examples: [
+      'swf ui status',
+      'swf ui install',
+      'swf ui uninstall'
+    ]
+  },
   help: { value: null, desc: 'Muestra esta ayuda.' },
   version: { value: null, desc: 'Muestra la versión instalada.' }
 };
@@ -89,6 +127,8 @@ export const COMMAND_SPECS = {
       'with-claude',
       'with-wiki',
       'no-wiki',
+      'with-ui',
+      'no-ui',
       'no-hook',
       'no-hooks',
       'color',
@@ -447,6 +487,42 @@ export const COMMAND_SPECS = {
       'swf check-update --json'
     ]
   },
+  ui: {
+    name: 'ui',
+    aliases: [],
+    usage: 'swf ui [install|uninstall|status] [opciones]',
+    short: 'Gestiona el panel UI interactivo exclusivo de Antigravity.',
+    summary: 'Instala, desinstala o consulta el estado del plugin Sidecar UI de skill-workflow en ~/.gemini/config/plugins/skill-workflow/ (exclusivo para Antigravity; habilita el pill clicable sidecar://skill-workflow/swf_panel/).',
+    flags: ['home', 'dry-run', 'force', 'color', 'no-color', 'json', 'help'],
+    subcommands: [
+      {
+        name: 'install',
+        usage: 'swf ui install [opciones]',
+        desc: 'Instala o actualiza el plugin UI interactivo exclusivo para Antigravity.',
+        flags: ['home', 'dry-run', 'force', 'color', 'no-color', 'json', 'help'],
+        examples: ['swf ui install', 'swf ui install --dry-run']
+      },
+      {
+        name: 'uninstall',
+        usage: 'swf ui uninstall [opciones]',
+        desc: 'Elimina el plugin UI de Antigravity sin tocar skills ni wikis.',
+        flags: ['home', 'dry-run', 'color', 'no-color', 'json', 'help'],
+        examples: ['swf ui uninstall', 'swf ui uninstall --dry-run']
+      },
+      {
+        name: 'status',
+        usage: 'swf ui status [opciones]',
+        desc: 'Muestra si el plugin UI de Antigravity está instalado y actualizado.',
+        flags: ['home', 'color', 'no-color', 'json', 'help'],
+        examples: ['swf ui status', 'swf ui status --json']
+      }
+    ],
+    examples: [
+      'swf ui status',
+      'swf ui install',
+      'swf ui uninstall'
+    ]
+  },
   help: {
     name: 'help',
     aliases: [],
@@ -478,7 +554,7 @@ export const COMMAND_GROUPS = [
   {
     id: 'setup',
     title: 'Instalación y desinstalación',
-    commands: ['install-global', 'uninstall-global']
+    commands: ['install-global', 'uninstall-global', 'ui']
   },
   {
     id: 'project',

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { getGlobalPaths } from '../constants.mjs';
+import { PACKAGE_VERSION, getGlobalPaths } from '../constants.mjs';
 import {
   checkGitHubBranchProtection,
   inspectBranchDivergence,
@@ -34,12 +34,7 @@ function deduplicate(items) {
   return out;
 }
 
-export async function runDoctor(flags = {}, cwd = process.cwd()) {
-  if (flags.release) {
-    return runReleaseCheck(flags, cwd);
-  }
-
-  const jsonOutput = Boolean(flags.json);
+export async function collectDoctorData(flags = {}, cwd = process.cwd()) {
   const online = Boolean(flags.online);
   const shell = detectDefaultShell();
   const paths = getGlobalPaths(flags.home);
@@ -373,8 +368,72 @@ export async function runDoctor(flags = {}, cwd = process.cwd()) {
     add('OK', 'version', parts.join(' | '));
   }
 
+  // 8b. Plugin UI exclusivo para Antigravity
+  const uiPluginDir = paths.geminiUiPluginDir;
+  const uiPluginInstalled = fs.existsSync(uiPluginDir);
+  if (uiPluginInstalled || globalMeta?.uiEnabled === true) {
+    const requiredUiFiles = [
+      'plugin.json',
+      path.join('sidecars', 'swf_panel', 'sidecar.json'),
+      path.join('sidecars', 'swf_panel', 'main.mjs'),
+      path.join('sidecars', 'swf_panel', 'server-core.mjs'),
+      path.join('sidecars', 'swf_panel', 'index.html'),
+      path.join('sidecars', 'swf_panel', 'styles.css'),
+      path.join('sidecars', 'swf_panel', 'app.js'),
+      path.join('runtime', 'package.json')
+    ];
+    const missingUiFiles = requiredUiFiles.filter(
+      (relPath) => !fs.existsSync(path.join(uiPluginDir, relPath))
+    );
+    const pluginMeta = readJsonIfExists(path.join(uiPluginDir, 'plugin.json'));
+    if (missingUiFiles.length > 0) {
+      add(
+        'WARN',
+        'antigravity-ui-plugin',
+        `Plugin UI de Antigravity incompleto (faltan: ${missingUiFiles.join(', ')}).`,
+        'swf ui install'
+      );
+    } else if (pluginMeta?.version && pluginMeta.version !== PACKAGE_VERSION) {
+      add(
+        'WARN',
+        'antigravity-ui-plugin',
+        `Plugin UI de Antigravity desactualizado (v${pluginMeta.version} != CLI v${PACKAGE_VERSION}).`,
+        'swf ui install'
+      );
+    } else {
+      add(
+        'OK',
+        'antigravity-ui-plugin',
+        `Plugin UI de Antigravity instalado y sincronizado (v${pluginMeta?.version || PACKAGE_VERSION}).`
+      );
+    }
+  } else {
+    add(
+      'OK',
+      'antigravity-ui-plugin',
+      'no instalado (opcional exclusivo de Antigravity; activa con "swf ui install").'
+    );
+  }
+
   const uniqueRecommendations = deduplicate(recommendations);
   const hasFail = checks.some((c) => c.status === 'FAIL');
+
+  return {
+    ok: !hasFail,
+    checks,
+    recommendations: uniqueRecommendations,
+    updateInfo
+  };
+}
+
+export async function runDoctor(flags = {}, cwd = process.cwd()) {
+  if (flags.release) {
+    return runReleaseCheck(flags, cwd);
+  }
+
+  const jsonOutput = Boolean(flags.json);
+  const { ok, checks, recommendations: uniqueRecommendations, updateInfo } = await collectDoctorData(flags, cwd);
+  const hasFail = !ok;
 
   if (jsonOutput) {
     console.log(

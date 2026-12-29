@@ -21,6 +21,7 @@ import { runInstallGlobal } from '../src/commands/install-global.mjs';
 import { runLog } from '../src/commands/log.mjs';
 import { runRelease } from '../src/commands/release.mjs';
 import { runStatus } from '../src/commands/status.mjs';
+import { runUi } from '../src/commands/ui.mjs';
 import { runUninstallGlobal } from '../src/commands/uninstall-global.mjs';
 import { runUpdate } from '../src/commands/update.mjs';
 import { runWiki } from '../src/commands/wiki.mjs';
@@ -128,6 +129,13 @@ function validatePositionals(canonicalCommand, positionals) {
   if (canonicalCommand === 'guide') {
     if (positionals.length > 2) {
       return `Argumento posicional inesperado "${positionals[2]}" para "guide". Uso: swf guide [subcomando] [opciones]`;
+    }
+    return null;
+  }
+
+  if (canonicalCommand === 'ui') {
+    if (positionals.length > 2) {
+      return `Argumento posicional inesperado "${positionals[2]}" para "ui". Uso: swf ui [install|uninstall|status] [opciones]`;
     }
     return null;
   }
@@ -285,6 +293,9 @@ async function main() {
       break;
     case 'status':
       exitCode = await runStatus(flags, process.cwd());
+      break;
+    case 'ui':
+      exitCode = await runUi(subcommand, flags);
       break;
     case 'commands':
       exitCode = await runCommands(flags);

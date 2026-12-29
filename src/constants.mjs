@@ -76,6 +76,8 @@ export function getGlobalPaths(homeDir) {
   return {
     home,
     geminiConfigDir: path.join(home, '.gemini', 'config'),
+    geminiPluginsDir: path.join(home, '.gemini', 'config', 'plugins'),
+    geminiUiPluginDir: path.join(home, '.gemini', 'config', 'plugins', 'skill-workflow'),
     geminiAgentsMd: path.join(home, '.gemini', 'config', 'AGENTS.md'),
     geminiHooksJson: path.join(home, '.gemini', 'config', 'hooks.json'),
     claudeDir: path.join(home, '.claude'),

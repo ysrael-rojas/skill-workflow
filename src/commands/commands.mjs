@@ -2,8 +2,7 @@ import { COMMAND_GROUPS, COMMAND_SPECS } from '../cli-spec.mjs';
 import { createGuideTheme, shouldUseColor } from '../colors.mjs';
 import { PACKAGE_VERSION } from '../constants.mjs';
 
-export async function runCommands(flags = {}) {
-  const jsonOutput = Boolean(flags.json);
+export function collectCommandsData() {
   const groups = COMMAND_GROUPS.map((group) => ({
     id: group.id,
     title: group.title,
@@ -20,18 +19,20 @@ export async function runCommands(flags = {}) {
     })
   }));
 
+  return {
+    version: PACKAGE_VERSION,
+    aliases: ['skill-workflow', 'swf'],
+    groups
+  };
+}
+
+export async function runCommands(flags = {}) {
+  const jsonOutput = Boolean(flags.json);
+  const payload = collectCommandsData();
+  const { groups } = payload;
+
   if (jsonOutput) {
-    console.log(
-      JSON.stringify(
-        {
-          version: PACKAGE_VERSION,
-          aliases: ['skill-workflow', 'swf'],
-          groups
-        },
-        null,
-        2
-      )
-    );
+    console.log(JSON.stringify(payload, null, 2));
     return 0;
   }
 

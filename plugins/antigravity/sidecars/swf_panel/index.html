@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Skill Workflow</title>
+  <script src="/preload.js"></script>
+  <link rel="stylesheet" href="/styles.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <div id="shell" class="shell">
+    <header class="header">
+      <div class="header-row">
+        <button id="project-btn" type="button" class="project-trigger" aria-expanded="false" aria-controls="project-popover" title="Cambiar proyecto">
+          <span id="repo-title" class="repo-title">Skill Workflow</span>
+          <svg class="icon chevron" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg>
+        </button>
+        <span class="spacer"></span>
+        <span id="live" class="live" role="status" title="Actualización automática">
+          <span class="live-dot" aria-hidden="true"></span>
+          <span id="live-label" class="live-label">Live</span>
+        </span>
+      </div>
+
+      <div id="meta-line" class="meta">Cargando estado…</div>
+
+      <div id="project-popover" class="popover hidden" role="dialog" aria-label="Seleccionar proyecto">
+        <div id="project-list" class="popover-list"></div>
+        <form id="custom-path-form" class="popover-form">
+          <input id="custom-path-input" type="text" class="field-input" placeholder="Ruta absoluta del repo…" autocomplete="off">
+          <button type="submit" class="btn btn-sm">Abrir</button>
+        </form>
+      </div>
+
+      <nav class="tabs" role="tablist" aria-label="Secciones de Skill Workflow">
+        <button type="button" role="tab" class="tab active" data-group="flow" aria-selected="true">Flujo</button>
+        <button type="button" role="tab" class="tab" data-group="quality" aria-selected="false" tabindex="-1">Calidad y Wiki</button>
+      </nav>
+      <div id="subtabs" class="subtabs" role="tablist" aria-label="Subpestañas"></div>
+    </header>
+
+    <main class="main">
+      <section id="empty-project" class="panel-card empty hidden">
+        <h2>Sin proyecto seleccionado</h2>
+        <p class="muted">Abre el selector superior para elegir un repositorio o escribir su ruta absoluta.</p>
+      </section>
+
+      <section id="tab-graph" class="tab-body active" role="tabpanel"></section>
+      <section id="tab-guide" class="tab-body" role="tabpanel"></section>
+      <section id="tab-log" class="tab-body" role="tabpanel"></section>
+      <section id="tab-doctor" class="tab-body" role="tabpanel"></section>
+      <section id="tab-wiki" class="tab-body" role="tabpanel"></section>
+      <section id="tab-commands" class="tab-body" role="tabpanel"></section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+</body>
+</html>

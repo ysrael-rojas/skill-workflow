@@ -10,7 +10,8 @@ Esta guía reúne todos los comandos del CLI, sus subcomandos y recetas práctic
 
 | Comando | Descripción | Opciones principales |
 |---|---|---|
-| `swf install-global` | Instala Capa A global (`always_on`), la Skill global y el hook `SessionStart`. | `--repo <owner/repo>`, `--with-claude`, `--with-wiki`, `--no-wiki`, `--no-hook` / `--no-hooks`, `--home <dir>`, `--dry-run`, `--color`, `--no-color`, `--json` |
+| `swf install-global` | Instala Capa A global (`always_on`), la Skill global y el hook `SessionStart`. | `--repo <owner/repo>`, `--with-claude`, `--with-wiki`, `--no-wiki`, `--with-ui`, `--no-ui`, `--no-hook` / `--no-hooks`, `--home <dir>`, `--dry-run`, `--color`, `--no-color`, `--json` |
+| `swf ui [subcmd]` | Gestiona el panel Sidecar UI interactivo **exclusivo para Antigravity** (grafo Git, Guía Git stepper, pill clicable `sidecar://skill-workflow/swf_panel/`). Subcomandos: `install`, `uninstall`, `status`. | `--home <dir>`, `--dry-run`, `--force`, `--color`, `--no-color`, `--json` |
 | `swf uninstall-global` | Revierte de forma segura la instalación global preservando reglas, hooks propios del usuario y `~/.skill-workflow/wikis/`. | `--home <dir>`, `--dry-run`, `--json` |
 | `swf init` | Inicializa el contrato en el repo actual (`dev`, `AGENTS.md`, `docs/registro-cambios.md`, `.githooks/`). En TTY ofrece wizard breve. | `--yes` (`-y`), `--init-git`, `--force`, `--with-claude`, `--with-github`, `--with-env`, `--with-guide`, `--with-wiki`, `--no-wiki`, `--wiki-mode <repo\|external>`, `--no-hooks`, `--repo <owner/repo>`, `--home <dir>`, `--dry-run`, `--color`, `--no-color`, `--json` |
 | `swf update` | Actualiza Capa A local y hooks gestionados (bloquea en `main`/`master` y protege JSON corrupto) sin tocar `AGENTS.md`, `docs/registro-cambios.md`, `docs/wiki/`, `.env.prod.example`, `ci.yml` ni `gitGuide`. | `--repo <owner/repo>`, `--home <dir>`, `--dry-run`, `--color`, `--no-color`, `--json` |

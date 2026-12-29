@@ -61,7 +61,7 @@ function normalizeLf(text) {
 
 // 1. Sintaxis de todos los archivos .mjs (node --check)
 const mjsFiles = [];
-for (const subdir of ['bin', 'src', 'test', 'scripts']) {
+for (const subdir of ['bin', 'src', 'test', 'scripts', 'plugins/antigravity/sidecars/swf_panel']) {
   collectFiles(path.join(ROOT, subdir), (full) => full.endsWith('.mjs'), mjsFiles);
 }
 let syntaxFailures = 0;
@@ -297,6 +297,68 @@ if (!fs.existsSync(preCommitTemplatePath)) {
   } else {
     fail(`templates/githooks/pre-commit omite tokens requeridos: ${missingTokens.join(', ')}`);
   }
+}
+
+// 13. Validación estática del plugin sidecar UI exclusivo de Antigravity (y 0 dependencias)
+const agyPluginDir = path.join(ROOT, 'plugins', 'antigravity');
+const agySidecarDir = path.join(agyPluginDir, 'sidecars', 'swf_panel');
+const agyPluginIssues = [];
+const agyPluginJsonPath = path.join(agyPluginDir, 'plugin.json');
+const agyLogoPath = path.join(agyPluginDir, 'assets', 'logo.svg');
+const agySidecarJsonPath = path.join(agySidecarDir, 'sidecar.json');
+const requiredSidecarAssets = ['package.json', 'main.mjs', 'server-core.mjs', 'index.html', 'styles.css', 'app.js'];
+
+if (pkg.dependencies && Object.keys(pkg.dependencies).length > 0) {
+  agyPluginIssues.push('package.json debe mantener 0 dependencies.');
+}
+if (pkg.devDependencies && Object.keys(pkg.devDependencies).length > 0) {
+  agyPluginIssues.push('package.json debe mantener 0 devDependencies tras migrar a sidecar nativo.');
+}
+
+if (!fs.existsSync(agyPluginJsonPath)) {
+  agyPluginIssues.push('Falta plugins/antigravity/plugin.json');
+} else {
+  try {
+    const agyPluginMeta = JSON.parse(fs.readFileSync(agyPluginJsonPath, 'utf8'));
+    if (agyPluginMeta.version !== pkg.version) {
+      agyPluginIssues.push(
+        `plugins/antigravity/plugin.json version (${agyPluginMeta.version}) != package.json (${pkg.version})`
+      );
+    }
+  } catch (err) {
+    agyPluginIssues.push(`plugins/antigravity/plugin.json inválido: ${err?.message || err}`);
+  }
+}
+
+if (!fs.existsSync(agyLogoPath)) {
+  agyPluginIssues.push('Falta plugins/antigravity/assets/logo.svg');
+}
+
+if (!fs.existsSync(agySidecarJsonPath)) {
+  agyPluginIssues.push('Falta plugins/antigravity/sidecars/swf_panel/sidecar.json');
+} else {
+  try {
+    const sidecarCfg = JSON.parse(fs.readFileSync(agySidecarJsonPath, 'utf8'));
+    const hasAuxPane = Array.isArray(sidecarCfg?.ui_config?.views) &&
+      sidecarCfg.ui_config.views.some((v) => v?.entrypoint === 'SIDECAR_UI_ENTRYPOINT_AUX_PANE');
+    if (sidecarCfg.has_web_ui !== true || !hasAuxPane) {
+      agyPluginIssues.push('sidecar.json debe declarar has_web_ui: true y un view SIDECAR_UI_ENTRYPOINT_AUX_PANE.');
+    }
+  } catch (err) {
+    agyPluginIssues.push(`sidecar.json inválido: ${err?.message || err}`);
+  }
+}
+
+for (const asset of requiredSidecarAssets) {
+  if (!fs.existsSync(path.join(agySidecarDir, asset))) {
+    agyPluginIssues.push(`Falta plugins/antigravity/sidecars/swf_panel/${asset}`);
+  }
+}
+
+if (agyPluginIssues.length === 0) {
+  pass('Plugin sidecar UI exclusivo de Antigravity válido y 0 dependencias en package.json.');
+} else {
+  for (const issue of agyPluginIssues) fail(issue);
 }
 
 console.log('Verificación estática skill-workflow (npm run check):');

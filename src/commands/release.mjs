@@ -166,8 +166,7 @@ function runProjectTests(cwd) {
   };
 }
 
-export async function runReleaseCheck(flags = {}, cwd = process.cwd()) {
-  const jsonOutput = Boolean(flags.json);
+export async function collectReleaseData(flags = {}, cwd = process.cwd()) {
   const online = Boolean(flags.online);
   const shouldRunTests = Boolean(flags['run-tests']);
   const shell = detectDefaultShell();
@@ -412,12 +411,25 @@ export async function runReleaseCheck(flags = {}, cwd = process.cwd()) {
   const uniqueRecommendations = deduplicate(recommendations);
   const hasFail = checks.some((c) => c.status === 'FAIL');
 
+  return {
+    ok: !hasFail,
+    mode: 'release-check',
+    checks,
+    recommendations: uniqueRecommendations
+  };
+}
+
+export async function runReleaseCheck(flags = {}, cwd = process.cwd()) {
+  const jsonOutput = Boolean(flags.json);
+  const { ok, mode, checks, recommendations: uniqueRecommendations } = await collectReleaseData(flags, cwd);
+  const hasFail = !ok;
+
   if (jsonOutput) {
     console.log(
       JSON.stringify(
         {
-          ok: !hasFail,
-          mode: 'release-check',
+          ok,
+          mode,
           checks,
           recommendations: uniqueRecommendations
         },
