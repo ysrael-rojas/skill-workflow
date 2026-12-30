@@ -111,9 +111,7 @@ function runProjectTests(cwd) {
     stdio: ['ignore', 'pipe', 'pipe'],
     maxBuffer: TEST_MAX_BUFFER_BYTES
   };
-  const res = process.platform === 'win32'
-    ? spawnSync('cmd.exe', ['/d', '/s', '/c', testCmd], spawnOptions)
-    : spawnSync('sh', ['-c', testCmd], spawnOptions);
+  const res = spawnSync(testCmd, { ...spawnOptions, shell: true });
 
   if (res.error) {
     return {

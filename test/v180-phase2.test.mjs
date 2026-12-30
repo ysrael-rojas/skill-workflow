@@ -72,16 +72,48 @@ test('v1.8.0 P2: swf verify ejecuta AGENTS.md, prioriza manifest.verify, detecta
   assert.equal(failData.commandSource, 'manifest');
   assert.equal(failData.commands.find((c) => c.name === 'test').status, 'FAIL');
 
-  // Timeout expirado
+  // Regresión Windows cmd.exe: comillas y metacaracter ">" deben preservarse con shell: true
   fs.writeFileSync(
     path.join(repo, '.agents', 'skill-workflow.json'),
-    JSON.stringify({ verify: { commands: { test: 'node -e "setTimeout(() => {}, 5000)"' } } }, null, 2),
+    JSON.stringify({ verify: { commands: { test: 'node -e "const ok = 2 > 1; process.exit(ok ? 0 : 1)"' } } }, null, 2),
     'utf8'
   );
-  const timeoutRes = runCli(['verify', '--timeout', '250', '--json'], { cwd: repo });
-  assert.equal(timeoutRes.status, 1);
-  const timeoutData = JSON.parse(timeoutRes.stdout);
-  assert.equal(timeoutData.commands.find((c) => c.name === 'test').timedOut, true);
+  const metaCharRes = runCli(['verify', '--json'], { cwd: repo });
+  assert.equal(metaCharRes.status, 0, metaCharRes.stderr || metaCharRes.stdout);
+  assert.equal(JSON.parse(metaCharRes.stdout).commands.find((c) => c.name === 'test').status, 'OK');
+
+  // Timeout expirado (guarda PID para limpiar proceso hijo huérfano en Windows cmd.exe)
+  const pidFile = path.join(repo, 'timeout.pid');
+  fs.writeFileSync(
+    path.join(repo, '.agents', 'skill-workflow.json'),
+    JSON.stringify({
+      verify: {
+        commands: {
+          test: 'node -e "require(\'node:fs\').writeFileSync(\'timeout.pid\', String(process.pid)); process.chdir(require(\'node:os\').tmpdir()); setTimeout(() => {}, 2000)"'
+        }
+      }
+    }, null, 2),
+    'utf8'
+  );
+  try {
+    const timeoutRes = runCli(['verify', '--timeout', '400', '--json'], { cwd: repo });
+    assert.equal(timeoutRes.status, 1);
+    const timeoutData = JSON.parse(timeoutRes.stdout);
+    const timedOutCheck = timeoutData.commands.find((c) => c.name === 'test');
+    assert.equal(timedOutCheck.timedOut, true);
+    assert.match(timedOutCheck.summary, /Timeout/i);
+  } finally {
+    if (fs.existsSync(pidFile)) {
+      const pid = Number.parseInt(fs.readFileSync(pidFile, 'utf8'), 10);
+      if (Number.isInteger(pid) && pid > 0) {
+        try {
+          process.kill(pid);
+        } catch {
+          // Process already exited.
+        }
+      }
+    }
+  }
 });
 
 test('v1.8.0 P2: diff-scanner evita falsos positivos y bloquea secretos y archivos sensibles', (t) => {

@@ -133,9 +133,7 @@ export function executeSingleCommand({ name, command, cwd, timeoutMs = DEFAULT_C
     timeout: timeoutMs,
     maxBuffer: VERIFY_MAX_BUFFER_BYTES
   };
-  const res = process.platform === 'win32'
-    ? spawnSync('cmd.exe', ['/d', '/s', '/c', command], spawnOptions)
-    : spawnSync('sh', ['-c', command], spawnOptions);
+  const res = spawnSync(command, { ...spawnOptions, shell: true });
   const durationMs = Date.now() - startMs;
 
   if (res.error?.code === 'ETIMEDOUT') {

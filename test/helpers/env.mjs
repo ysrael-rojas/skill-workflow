@@ -17,7 +17,7 @@ export const SESSION_HOOK_PATH = path.join(PACKAGE_ROOT, 'src', 'hooks', 'sessio
 export function createTempDir(t, prefix = 'swf-test-') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   if (t && typeof t.after === 'function') {
-    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 15, retryDelay: 150 }));
   }
   return dir;
 }
