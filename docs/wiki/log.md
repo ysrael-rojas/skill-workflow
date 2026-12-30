@@ -65,3 +65,7 @@
 ## [2026-12-30] compile | Fase 1 v1.8.0: SSOT skills, Capa A 1P/2P, docs/specs y soporte mobile
 - Páginas: `architecture.md`, `log.md`
 - Motivo: Documentar `CORE_SKILLS`/`OPTIONAL_SKILLS` en `src/constants.mjs`, triage en 4 carriles (0/1/2 puertas) y autoría Git humana en `CONTRACT.md`, las 3 nuevas skills (`spec-and-slice`, `debug`, `security-audit`), `docs/specs/` fuera de `docs/wiki/`, firmas móviles en `security-rules.mjs`/`pre-commit`/`.gitignore`/CI y autodetección Flutter/Android en `detect.mjs`.
+
+## [2026-12-30] compile | Fase 2 v1.8.0: Quality Gate mecánico swf verify
+- Páginas: `architecture.md`, `log.md`
+- Motivo: Documentar `src/verify/{commands,diff-scanner,risk,cache}.mjs`, barrel `src/verify.mjs`, comando CLI `swf verify` (estados `OK`/`FAIL`/`SKIP`/`NOT_RUN`, diff scanner anti falsos positivos, riesgo Tier `0/1/2` leído desde rama base y cache `.git/swf-verify-last.json`) e integración en `swf release --check`.

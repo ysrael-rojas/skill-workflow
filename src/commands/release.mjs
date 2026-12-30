@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PACKAGE_NAME, WIKI_TEMPLATE_FILES } from '../constants.mjs';
+import { ALL_SKILLS, PACKAGE_NAME, WIKI_TEMPLATE_FILES } from '../constants.mjs';
 import { detectProjectProfile } from '../detect.mjs';
 import {
   inspectGitStatus,
@@ -16,6 +16,7 @@ import {
   shouldUseColor
 } from '../ui.mjs';
 import { checkForUpdates, readJsonIfExists } from '../update-check.mjs';
+import { readVerifyCache } from '../verify.mjs';
 import { lintProjectWiki, resolveProjectWiki } from '../wiki.mjs';
 import {
   addAgentsPlaceholderCheck,
@@ -65,12 +66,9 @@ function checkContractParity(cwd) {
 
 function checkSkillWorkflowRepoParity(cwd, pkg) {
   const issues = [];
-  const skillChecks = [
-    [path.join(cwd, 'skills', 'skill-workflow', 'SKILL.md'), 'SKILL.md'],
-    [path.join(cwd, 'skills', 'llm-wiki', 'SKILL.md'), 'skills/llm-wiki/SKILL.md']
-  ];
-  for (const [skillPath, label] of skillChecks) {
-    const issue = checkSkillVersionParity(skillPath, label, pkg.version);
+  for (const skillName of ALL_SKILLS) {
+    const relPath = path.join('skills', skillName, 'SKILL.md');
+    const issue = checkSkillVersionParity(path.join(cwd, relPath), relPath.replace(/\\/g, '/'), pkg.version);
     if (issue) issues.push(issue);
   }
 
@@ -282,7 +280,24 @@ export async function collectReleaseData(flags = {}, cwd = process.cwd()) {
     const testResult = runProjectTests(cwd);
     collector.add(testResult.status, 'tests', testResult.detail, testResult.recommendation);
   } else {
-    collector.add('OK', 'tests', 'Pruebas omitidas en modo rápido (usa --run-tests para ejecutarlas ahora).');
+    const cache = readVerifyCache(cwd);
+    if (cache.fresh && cache.status === 'OK') {
+      collector.add('OK', 'tests', `Último swf verify pasó en verde para el estado actual (${cache.record.timestamp}).`);
+    } else if (cache.fresh && cache.status === 'FAIL') {
+      collector.add(
+        'FAIL',
+        'tests',
+        'Último swf verify falló para el estado actual. Corrige los errores y vuelve a ejecutar "swf verify".',
+        'swf verify'
+      );
+    } else {
+      collector.add(
+        'WARN',
+        'tests',
+        'Sin evidencia fresca de pruebas para el estado actual (NOT RUN). Ejecuta "swf verify" o usa "--run-tests".',
+        'swf verify'
+      );
+    }
   }
 
   return {

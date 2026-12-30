@@ -389,6 +389,21 @@ export const COMMAND_SPECS = {
       'swf release --check --json'
     ]
   },
+  verify: {
+    name: 'verify',
+    aliases: [],
+    minArgs: 0,
+    maxArgs: 0,
+    usage: 'swf verify [opciones]',
+    short: 'Ejecuta quality gate mecánico, análisis de diff y tier de riesgo.',
+    summary: 'Ejecuta los comandos declarados en manifest.verify o AGENTS.md (lint, typecheck, test, build), analiza el git diff contra falsos positivos/secretos, clasifica el Tier 0/1/2 desde la rama base y guarda evidencia en .git/swf-verify-last.json.',
+    flags: ['diff-only', 'base', 'timeout', 'no-cache', 'color', 'no-color', 'json', 'help'],
+    examples: [
+      'swf verify',
+      'swf verify --diff-only',
+      'swf verify --base main --json'
+    ]
+  },
   'check-update': {
     name: 'check-update',
     aliases: [],
@@ -499,7 +514,7 @@ export const COMMAND_GROUPS = [
   {
     id: 'quality',
     title: 'Diagnóstico, pre-release y versiones',
-    commands: ['doctor', 'release', 'check-update']
+    commands: ['verify', 'doctor', 'release', 'check-update']
   }
 ];
 

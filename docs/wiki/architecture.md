@@ -8,6 +8,8 @@ sources:
   - src/constants.mjs
   - src/security-rules.mjs
   - src/detect.mjs
+  - src/verify.mjs
+  - src/commands/verify.mjs
   - src/wiki.mjs
   - src/hooks/session-start-hook.mjs
 ---
@@ -25,6 +27,7 @@ CLI y Agent Skills en Node.js `>= 18` ESM con **0 dependencias** (`dependencies`
 - `src/git.mjs` + `src/git-guide.mjs` → façade sobre `src/git/{shell-quote,commit-advisor,pr-advisor}.mjs` + `src/git-graph.mjs` (`isProtectedBranch`, `listTrackedSensitiveFiles`, `detectDefaultShell` unificado, manejo estricto de Rulesets API).
 - `src/detect.mjs`: autodetección de stacks **Node**, **Python**, **Go**, **Rust**, **Flutter** (`pubspec.yaml`) y **Android/Gradle** (`build.gradle*` / `settings.gradle*`).
 - `src/security-rules.mjs`: SSOT de archivos sensibles (incluye firmas móviles `*.keystore`, `*.jks`, `*.p12`, `*.mobileprovision`, `AuthKey_*.p8` vía `SENSITIVE_NAME_PATTERNS`), 14 `SECRET_RULES` y `POSIX_SECRET_PATTERN` derivado (compartido con `src/ci-template.mjs`, `.gitignore` y `pre-commit`).
+- `src/verify.mjs` + `src/verify/{commands,diff-scanner,risk,cache}.mjs` + `src/commands/verify.mjs`: Quality Gate `swf verify` (`manifest.verify` → `AGENTS.md`, `--diff-only` con `NOT_RUN`, escaneo anti falsos positivos de diff, clasificación Tier `0/1/2` leída desde `base-ref` y cache local `<git-dir>/swf-verify-last.json` integrado en `swf release --check`).
 - `src/json-store.mjs`: `readJsonState` (`ok`/`missing`/`corrupted`), `readJsonIfExists`, `writeJsonAtomic`.
 - `src/semver.mjs`: SemVer 2.0.0 completo (prereleases y `+build`).
 - `src/ui.mjs`: helpers ANSI (`renderHeader`, `renderBoxBanner`, `renderSectionDivider`, `renderBadge`, `renderStatusLine`, `renderNextStep`, `detectDefaultShell`, `formatShellCommands`).
