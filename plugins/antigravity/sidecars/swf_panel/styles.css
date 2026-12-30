@@ -271,6 +271,9 @@ button { cursor: pointer; }
 .subtabs::-webkit-scrollbar { display: none; }
 .subtab {
   appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--sw-fg-muted);
@@ -279,6 +282,44 @@ button { cursor: pointer; }
   border-radius: var(--r-pill);
   white-space: nowrap;
 }
+.subtab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: var(--r-pill);
+  background: var(--sw-fill);
+  color: var(--sw-fg-2);
+  font-family: var(--sw-mono);
+  font-size: var(--text-3xs);
+  line-height: 1;
+}
+.subtab-dot { width: 5.5px; height: 5.5px; }
+.spec-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  background: var(--sw-card);
+  border: 1px solid var(--sw-card-border);
+}
+.verify-chip {
+  appearance: none;
+  border: 1px solid var(--sw-card-border);
+  background: var(--sw-fill);
+  color: var(--sw-fg-muted);
+  font-family: var(--sw-mono);
+  font-size: var(--text-3xs);
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  cursor: pointer;
+}
+.verify-chip.ok { border-color: var(--sw-success); color: var(--sw-success); }
+.verify-chip.danger { border-color: var(--sw-error); color: var(--sw-error); }
 .subtab:hover { background: var(--sw-hover); color: var(--sw-fg); }
 .subtab.active {
   background: var(--sw-fill);

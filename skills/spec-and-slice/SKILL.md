@@ -4,7 +4,7 @@ description: "Trigger: spec-and-slice, nueva funcionalidad, nuevo modulo, softwa
 license: MIT
 metadata:
   author: "ysrael-rojas"
-  version: "1.7.0"
+  version: "1.8.0"
 ---
 
 ## Activation Contract

@@ -199,21 +199,29 @@
         }),
         el('span', { className: 'xs muted', textContent: `${wikiData.lint?.checks?.length || 0} lint` })
       ]),
-      items.length
+          items.length
         ? el('ul', { className: 'rows mb-md' }, items.map((item) => {
             const isOpen = item.status === 'open';
             const detailSuffix = item.detail ? ` — ${item.detail}` : '';
+            const promoLabel = isOpen && item.promotion?.label ? ` · Promoción: ${item.promotion.label}` : '';
+            const promotePrompt = `Promueve [${item.id}] "${item.title}" usando el nivel recomendado: ${item.promotion?.label || 'test de regresión'} en "${state.cwd}".`;
             return el('li', { className: 'row-item' }, [
               el('span', { className: `dot dot-aligned ${isOpen ? 'warn' : 'ok'}` }),
               el('div', { className: 'row-main' }, [
                 el('div', { className: 'row-title', textContent: `[${item.id}] ${item.title}` }),
                 el('div', {
                   className: 'row-sub',
-                  textContent: `${item.type} · ${item.status}${detailSuffix}`
+                  textContent: `${item.type} · ${item.status}${promoLabel}${detailSuffix}`
                 })
               ]),
               isOpen
                 ? el('div', { className: 'btn-row' }, [
+                    el('button', {
+                      type: 'button',
+                      className: 'btn btn-sm btn-ghost',
+                      textContent: 'Copiar prompt',
+                      onclick: () => copyText(promotePrompt, 'Prompt de promoción copiado')
+                    }),
                     el('button', {
                       type: 'button',
                       className: 'btn btn-sm',
@@ -245,6 +253,46 @@
     ]);
   }
 
+  function buildWikiEscapesCard(wikiData, onRefresh) {
+    const escapes = wikiData.review?.escapes || [];
+    if (escapes.length === 0) return null;
+
+    return el('div', { className: 'panel-card' }, [
+      el('div', { className: 'card-head' }, [
+        el('span', { className: 'section-label', textContent: `Escapes recientes (${escapes.length})` }),
+        el('span', { className: 'xs muted', textContent: 'git revert' })
+      ]),
+      el('ul', { className: 'rows' }, escapes.map((esc) =>
+        el('li', { className: 'row-item' }, [
+          el('span', { className: 'dot dot-aligned danger' }),
+          el('div', { className: 'row-main' }, [
+            el('div', { className: 'row-title', textContent: esc.subject }),
+            el('div', { className: 'row-sub mono', textContent: `${esc.hash} · ${esc.date}` })
+          ]),
+          el('button', {
+            type: 'button',
+            className: 'btn btn-sm',
+            textContent: 'Registrar gotcha',
+            onclick: async () => {
+              try {
+                const res = await apiPost('/api/wiki/gotcha', {
+                  cwd: state.cwd,
+                  title: esc.suggestedGotchaTitle || `Escape (${esc.hash})`,
+                  type: 'gotcha',
+                  detail: `Escape detectado desde git revert (${esc.hash}): ${esc.subject}`
+                });
+                showToast(`Escape [${res.id}] registrado`);
+                await onRefresh();
+              } catch (err) {
+                showErrorToast(err.message);
+              }
+            }
+          })
+        ])
+      ))
+    ]);
+  }
+
   function renderWikiTab(actions = {}) {
     const root = $('tab-wiki');
     clearChildren(root);
@@ -269,9 +317,11 @@
     }
 
     root.appendChild(buildWikiStatusCard(wikiData, actions));
+    const escapesCard = buildWikiEscapesCard(wikiData, actions.onRefresh);
+    if (escapesCard) root.appendChild(escapesCard);
     root.appendChild(buildWikiSearchCard(wikiData.search, actions.onRefresh));
     root.appendChild(buildWikiGotchasCard(wikiData, actions.onRefresh));
   }
 
-  swf.views.wiki = { renderWikiTab };
+  swf.views.wiki = { renderWikiTab, buildWikiEscapesCard };
 })(swf);

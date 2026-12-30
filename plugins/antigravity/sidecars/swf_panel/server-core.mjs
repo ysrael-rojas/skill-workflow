@@ -75,7 +75,19 @@ async function toggleWikiWithManifest({ cwd, enabled, effectiveHome, modules }) 
 
 export async function createSidecarHandlers({ homeOverride = undefined } = {}) {
   const modules = await loadRuntimeModules(__dirname);
-  const { constantsMod, gitMod, gitGuideMod, jsonStoreMod, doctorCmdMod, releaseCmdMod, guideCmdMod, logCmdMod, commandsCmdMod, wikiMod } = modules;
+  const {
+    constantsMod,
+    gitMod,
+    gitGuideMod,
+    jsonStoreMod,
+    doctorCmdMod,
+    releaseCmdMod,
+    guideCmdMod,
+    logCmdMod,
+    commandsCmdMod,
+    wikiMod,
+    verifyCmdMod
+  } = modules;
   const isProtected = typeof gitMod.isProtectedBranch === 'function'
     ? gitMod.isProtectedBranch
     : (branch) => Boolean(branch && FALLBACK_PROTECTED_BRANCHES.has(branch));
@@ -86,7 +98,7 @@ export async function createSidecarHandlers({ homeOverride = undefined } = {}) {
     writeJsonAtomic: jsonStoreMod.writeJsonAtomic,
     readWikiRegistry: wikiMod.readWikiRegistry
   });
-  const { buildStatePayload, buildWikiPayload } = createPayloadBuilders({
+  const { buildStatePayload, buildWikiPayload, buildSpecsPayload } = createPayloadBuilders({
     effectiveHome,
     modules,
     workspaceStore
@@ -163,6 +175,35 @@ export async function createSidecarHandlers({ homeOverride = undefined } = {}) {
       'GET /api/wiki': withWorkspace(async (target, query) => {
         return ok(buildWikiPayload(target.cwd, query.query || ''));
       }),
+
+      'GET /api/specs': withWorkspace(async (target) => {
+        return ok(buildSpecsPayload(target.cwd));
+      }),
+
+      'GET /api/verify': withWorkspace(async (target) => {
+        const result = verifyCmdMod.collectVerifyData({ 'diff-only': true }, target.cwd);
+        return ok({ ...result, cwd: target.cwd });
+      }),
+
+      'POST /api/verify/run': withWorkspace(async (target, body) => {
+        if (body?.confirm !== true) {
+          return fail(400, 'Confirmación explícita requerida (confirm: true) para ejecutar comandos de verificación.');
+        }
+        const resolvedWiki = wikiMod.resolveProjectWiki(target.cwd, effectiveHome);
+        if (
+          resolvedWiki.mode === 'repo' &&
+          resolvedWiki.enabled &&
+          !resolvedWiki.trusted &&
+          body?.trustConfirmed !== true
+        ) {
+          return fail(
+            403,
+            'Este repositorio aún no está aprobado localmente; confirma confianza explícita (trustConfirmed: true) o aprueba con "swf wiki on".'
+          );
+        }
+        const result = verifyCmdMod.collectVerifyData({ 'diff-only': false }, target.cwd);
+        return ok({ ...result, cwd: target.cwd });
+      }, { strict: true }),
 
       'GET /api/commands': async () => {
         return ok({ ok: true, ...commandsCmdMod.collectCommandsData() });

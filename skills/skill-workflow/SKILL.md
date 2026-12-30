@@ -4,7 +4,7 @@ description: "Trigger: skill-workflow, inicializar contrato, dev vs main, triage
 license: MIT
 metadata:
   author: "ysrael-rojas"
-  version: "1.7.0"
+  version: "1.8.0"
 ---
 
 ## Activation Contract

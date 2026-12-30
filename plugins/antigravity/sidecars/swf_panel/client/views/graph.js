@@ -1,5 +1,5 @@
 ((swf) => {
-  const { $, clearChildren, codeBlock, dotFor, el, openWorkspaceFile, svgEl } = swf.dom;
+  const { $, clearChildren, codeBlock, copyText, dotFor, el, openWorkspaceFile, svgEl } = swf.dom;
   const { state } = swf.stateMod;
 
   const MAX_VISIBLE_FILES = 20;
@@ -299,11 +299,61 @@
     ]);
   }
 
+  function buildActiveSpecBanner(spec) {
+    const swarmPrompt = `/swarm implementa el spec ${spec.relPath} siguiendo sus slices y pasa clean-code-review + swf verify`;
+    return el('div', { className: 'spec-banner' }, [
+      el('div', { className: 'row-main' }, [
+        el('div', { className: 'small' }, [
+          el('strong', { textContent: `Spec: ${spec.title}` }),
+          el('span', {
+            className: 'muted mono xs',
+            textContent: ` · ${spec.gates}P · T${spec.tier} · ${spec.tasksDone}/${spec.tasksTotal}`
+          })
+        ])
+      ]),
+      el('div', { className: 'btn-row' }, [
+        spec.uri
+          ? el('button', {
+              type: 'button',
+              className: 'btn btn-sm btn-ghost',
+              textContent: 'Abrir',
+              onclick: () => openWorkspaceFile(spec.uri)
+            })
+          : null,
+        spec.swarmReady
+          ? el('button', {
+              type: 'button',
+              className: 'btn btn-sm',
+              textContent: 'Copiar /swarm',
+              onclick: () => copyText(swarmPrompt, 'Comando /swarm copiado')
+            })
+          : null
+      ])
+    ]);
+  }
+
+  function buildVerifyChip(verifyStatus, onNavigateAction) {
+    const status = verifyStatus?.status || 'NOT_RUN';
+    const label = status === 'OK' ? 'Verify OK' : status === 'FAIL' ? 'Verify FAIL' : 'Verify NOT RUN';
+    const variant = status === 'OK' ? ' ok' : status === 'FAIL' ? ' danger' : '';
+    return el('button', {
+      type: 'button',
+      className: `verify-chip${variant}`,
+      title: 'Abrir Auditoría › Verify',
+      textContent: label,
+      onclick: () => onNavigateAction({ tab: 'doctor', mode: 'verify' })
+    });
+  }
+
   function renderGraphTab({ onNavigateAction, onOpenCommitGuide } = {}) {
     const root = $('tab-graph');
     clearChildren(root);
     const snap = state.snap;
     if (!snap || !snap.cwd) return;
+
+    if (snap.activeSpec) {
+      root.appendChild(buildActiveSpecBanner(snap.activeSpec));
+    }
 
     const graph = snap.graph;
     if (graph && Array.isArray(graph.nodes) && graph.nodes.length > 0) {
@@ -322,7 +372,10 @@
       const card = el('div', { className: 'panel-card' }, [
         el('div', { className: 'card-head' }, [
           el('span', { className: 'section-label', textContent: 'Flujo Git y gobernanza' }),
-          el('span', { className: 'xs faint mono', textContent: graph.latestTag || 'sin tag' })
+          el('div', { className: 'btn-row' }, [
+            buildVerifyChip(snap.verifyStatus, onNavigateAction),
+            el('span', { className: 'xs faint mono', textContent: graph.latestTag || 'sin tag' })
+          ])
         ]),
         svgNode
       ]);

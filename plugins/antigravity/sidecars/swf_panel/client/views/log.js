@@ -1,9 +1,29 @@
 ((swf) => {
   const { apiPost } = swf.api;
-  const { $, clearChildren, el, openWorkspaceFile, showErrorToast, showToast } = swf.dom;
+  const { $, clearChildren, copyText, el, openWorkspaceFile, showErrorToast, showToast } = swf.dom;
   const { state } = swf.stateMod;
 
-  function buildMicroLogForm(data, onRefresh) {
+  function buildLogToolbar(onSwitchLogMode) {
+    const isSpecs = state.logMode === 'specs';
+    return el('div', { className: 'header-row' }, [
+      el('div', { className: 'segmented' }, [
+        el('button', {
+          type: 'button',
+          className: !isSpecs ? 'active' : '',
+          textContent: 'Micro-cambios',
+          onclick: () => onSwitchLogMode('micro')
+        }),
+        el('button', {
+          type: 'button',
+          className: isSpecs ? 'active' : '',
+          textContent: 'Specs / Planes',
+          onclick: () => onSwitchLogMode('specs')
+        })
+      ])
+    ]);
+  }
+
+  function buildMicroLogForm(data, { onRefresh, onPollState } = {}) {
     const blocked = Boolean(data?.writeBlocked);
     const prefillFiles = (state.snap?.files || [])
       .map((file) => file.path)
@@ -41,6 +61,7 @@
           });
           showToast('Micro-cambio registrado');
           await onRefresh();
+          if (typeof onPollState === 'function') await onPollState();
         } catch (err) {
           showErrorToast(err.message);
         }
@@ -111,12 +132,73 @@
     return card;
   }
 
-  function renderLogTab({ onRefresh } = {}) {
+  function buildSpecsListCard(specsData) {
+    if (!specsData) {
+      return el('div', { className: 'panel-card small muted', textContent: 'Cargando specs…' });
+    }
+    const specs = specsData.specs || [];
+    const card = el('div', { className: 'panel-card' }, [
+      el('div', { className: 'card-head' }, [
+        el('span', { className: 'section-label', textContent: `Specs / Planes (${specs.length})` }),
+        el('span', { className: 'xs faint mono', textContent: specsData.mode === 'external' ? 'external' : 'docs/specs' })
+      ])
+    ]);
+    if (specs.length === 0) {
+      card.appendChild(el('div', {
+        className: 'small muted',
+        textContent: 'Sin specs registrados aún. Pide una funcionalidad mediana o grande para generar el primero.'
+      }));
+      return card;
+    }
+
+    card.appendChild(el('ul', { className: 'rows' }, specs.map((spec) => {
+      const statusVariant = spec.status === 'done' ? ' ok' : spec.status === 'in-progress' ? ' warn' : '';
+      const swarmPrompt = `/swarm implementa el spec ${spec.relPath} siguiendo sus slices y pasa clean-code-review + swf verify`;
+      return el('li', { className: 'row-item' }, [
+        el('div', { className: 'row-main' }, [
+          el('div', { className: 'row-title', textContent: spec.title }),
+          el('div', { className: 'btn-row mt-sm' }, [
+            el('span', { className: `tag${statusVariant}`, textContent: spec.status }),
+            el('span', { className: 'tag', textContent: `${spec.gates}P` }),
+            el('span', { className: 'tag', textContent: `T${spec.tier}` }),
+            el('span', { className: 'xs muted mono', textContent: `${spec.tasksDone}/${spec.tasksTotal} tareas` })
+          ])
+        ]),
+        el('div', { className: 'btn-row' }, [
+          spec.uri
+            ? el('button', {
+                type: 'button',
+                className: 'btn btn-sm btn-ghost',
+                textContent: 'Abrir',
+                onclick: () => openWorkspaceFile(spec.uri)
+              })
+            : null,
+          spec.swarmReady
+            ? el('button', {
+                type: 'button',
+                className: 'btn btn-sm',
+                textContent: 'Copiar /swarm',
+                onclick: () => copyText(swarmPrompt, 'Comando /swarm copiado')
+              })
+            : null
+        ])
+      ]);
+    })));
+    return card;
+  }
+
+  function renderLogTab({ onRefresh, onPollState, onSwitchLogMode } = {}) {
     const root = $('tab-log');
     clearChildren(root);
     if (!state.cwd) return;
 
-    root.appendChild(buildMicroLogForm(state.changelog, onRefresh));
+    root.appendChild(buildLogToolbar(onSwitchLogMode || (() => {})));
+    if (state.logMode === 'specs') {
+      root.appendChild(buildSpecsListCard(state.specsData));
+      return;
+    }
+
+    root.appendChild(buildMicroLogForm(state.changelog, { onRefresh, onPollState }));
     root.appendChild(buildMicroLogHistory(state.changelog));
   }
 

@@ -2,7 +2,7 @@
   "name": "skill-workflow",
   "displayName": "Skill Workflow",
   "description": "Panel interactivo exclusivo de Antigravity para gobernanza Git, swf guide, triage, auditoría, micro-cambios y LLM Wiki.",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Abre el panel de Skill Workflow para este proyecto",

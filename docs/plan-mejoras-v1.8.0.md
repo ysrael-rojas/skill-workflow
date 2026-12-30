@@ -1,6 +1,6 @@
 # Plan de mejoras propuestas — `skill-workflow` (v1.8.0)
 
-> **Estado:** Diseño cerrado pre-implementación (`v1.8.0`). Pendiente de confirmación explícita del usuario para iniciar Fase 1 (o congelar tras 2–3 tareas reales en `v1.7.0`).
+> **Estado:** Implementado (`v1.8.0` en `dev`, Fases 1–4 completadas). Pendiente de commit/push y promoción `dev → main` tras revisión del usuario.
 
 ## Contexto y estado actual
 

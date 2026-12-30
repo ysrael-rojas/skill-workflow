@@ -73,3 +73,7 @@
 ## [2026-12-30] compile | Fase 3 v1.8.0: Compounding Loop, Escapes, lector de Specs y aviso en SessionStart
 - Páginas: `architecture.md`, `log.md`
 - Motivo: Documentar `src/specs.mjs` (repo y external), `recommendPromotionLevel` + `detectGitEscapes` en `src/wiki/review.mjs`, aviso autocontenido de 1 línea del Spec activo en `src/hooks/session-start-hook.mjs` y paridad `SPECS_REPO_DIR` en `scripts/check.mjs`.
+
+## [2026-12-30] compile | Fase 4 y release v1.8.0: Sidecar UI completo y bump de versión
+- Páginas: `index.md`, `architecture.md`, `log.md`
+- Motivo: Documentar rutas `/api/specs`, `/api/verify`, `/api/verify/run` (con guarda `confirm: true`), badges en subpestañas, banner Spec activo + chip `Verify` en `Grafo`, `Registro` (`Micro-cambios | Specs`), `Auditoría` (`Doctor | Verify | Pre-Release`), `Escapes` en `Wiki`, `Flujos / Skills` en `Comandos` y bump final a `v1.8.0`.

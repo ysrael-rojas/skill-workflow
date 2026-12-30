@@ -6,7 +6,7 @@
     flow: [
       { id: 'graph', label: 'Grafo' },
       { id: 'guide', label: 'Guía Git' },
-      { id: 'log', label: 'Micro-log' }
+      { id: 'log', label: 'Registro' }
     ],
     quality: [
       { id: 'doctor', label: 'Auditoría' },
@@ -44,7 +44,11 @@
     doctorMode: 'doctor',
     doctorOnline: false,
     doctorData: null,
+    verifyData: null,
+    verifyRunning: false,
     releaseData: null,
+    logMode: 'micro',
+    specsData: null,
     changelog: null,
     wiki: null,
     wikiQuery: '',

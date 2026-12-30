@@ -2,12 +2,13 @@
   const { $, clearChildren, copyText, dotFor, el } = swf.dom;
   const { state } = swf.stateMod;
 
-  function buildDoctorToolbar(isRelease, onRefresh) {
+  function buildDoctorToolbar(mode, { onRefresh, onRunVerify }) {
+    const isVerify = mode === 'verify';
     return el('div', { className: 'header-row' }, [
       el('div', { className: 'segmented' }, [
         el('button', {
           type: 'button',
-          className: !isRelease ? 'active' : '',
+          className: mode === 'doctor' ? 'active' : '',
           textContent: 'Doctor',
           onclick: () => {
             state.doctorMode = 'doctor';
@@ -16,7 +17,16 @@
         }),
         el('button', {
           type: 'button',
-          className: isRelease ? 'active' : '',
+          className: isVerify ? 'active' : '',
+          textContent: 'Verify',
+          onclick: () => {
+            state.doctorMode = 'verify';
+            void onRefresh();
+          }
+        }),
+        el('button', {
+          type: 'button',
+          className: mode === 'release' ? 'active' : '',
           textContent: 'Pre-Release',
           onclick: () => {
             state.doctorMode = 'release';
@@ -25,24 +35,103 @@
         })
       ]),
       el('span', { className: 'spacer' }),
-      el('label', { className: 'switch-row' }, [
-        el('input', {
-          type: 'checkbox',
-          checked: state.doctorOnline,
-          onchange: (event) => {
-            state.doctorOnline = event.target.checked;
-            void onRefresh();
-          }
-        }),
-        el('span', { textContent: 'Online' })
-      ]),
+      !isVerify
+        ? el('label', { className: 'switch-row' }, [
+            el('input', {
+              type: 'checkbox',
+              checked: state.doctorOnline,
+              onchange: (event) => {
+                state.doctorOnline = event.target.checked;
+                void onRefresh();
+              }
+            }),
+            el('span', { textContent: 'Online' })
+          ])
+        : null,
       el('button', {
         type: 'button',
         className: 'btn btn-sm',
-        textContent: 'Re-evaluar',
+        textContent: isVerify ? 'Analizar diff' : 'Re-evaluar',
         onclick: () => void onRefresh()
-      })
+      }),
+      isVerify
+        ? el('button', {
+            type: 'button',
+            className: 'btn btn-sm btn-primary',
+            textContent: state.verifyRunning ? 'Ejecutando…' : 'Ejecutar Verify',
+            disabled: state.verifyRunning,
+            onclick: () => void onRunVerify()
+          })
+        : null
     ]);
+  }
+
+  function renderVerifyView(data) {
+    const cards = [];
+    const budget = data.budget;
+    const linePct = budget && budget.maxDiffLines > 0
+      ? Math.min(100, Math.round((budget.totalLines / budget.maxDiffLines) * 100))
+      : 0;
+    const meterCls = linePct > 100 ? ' danger' : linePct > 75 ? ' warn' : '';
+
+    cards.push(el('div', { className: 'panel-card' }, [
+      el('div', { className: 'card-head' }, [
+        el('span', {
+          className: 'section-label',
+          textContent: `Riesgo: Tier ${data.tier} (${data.risk?.label || 'low'})`
+        }),
+        el('span', { className: 'xs muted mono', textContent: data.risk?.policySource || 'builtin' })
+      ]),
+      budget
+        ? el('div', { className: 'mb-sm' }, [
+            el('div', {
+              className: 'xs muted',
+              textContent: `Diff Budget: ${budget.totalLines}/${budget.maxDiffLines} líneas · ${budget.filesChanged} archivo(s)`
+            }),
+            el('div', { className: `meter${meterCls}` }, [el('span', { style: `width:${linePct}%` })])
+          ])
+        : null,
+      (data.risk?.reasons || []).length > 0
+        ? el('ul', { className: 'rows' }, data.risk.reasons.map((reason) =>
+            el('li', { className: 'row-item' }, [el('span', { className: 'row-sub', textContent: reason })])
+          ))
+        : null
+    ]));
+
+    cards.push(el('div', { className: 'panel-card' }, [
+      el('div', { className: 'card-head' }, [
+        el('span', { className: 'section-label', textContent: `Comandos (${data.mode})` })
+      ]),
+      el('ul', { className: 'rows' }, (data.commands || []).map((check) => {
+        const badge = check.status === 'NOT_RUN' ? 'NOT RUN' : check.status;
+        return el('li', { className: 'row-item' }, [
+          el('span', { className: `dot dot-aligned ${dotFor(check.status)}` }),
+          el('div', { className: 'row-main' }, [
+            el('div', { className: 'row-title mono', textContent: check.command ? `${check.name} (${check.command})` : check.name }),
+            el('div', { className: 'row-sub', textContent: check.summary })
+          ]),
+          el('span', { className: `tag${check.status === 'OK' ? ' ok' : check.status === 'FAIL' ? ' danger' : ''}`, textContent: badge })
+        ]);
+      }))
+    ]));
+
+    if ((data.findings || []).length > 0) {
+      cards.push(el('div', { className: 'panel-card' }, [
+        el('div', { className: 'card-head' }, [
+          el('span', { className: 'section-label', textContent: `Hallazgos diff (${data.findings.length})` })
+        ]),
+        el('ul', { className: 'rows' }, data.findings.map((finding) =>
+          el('li', { className: 'row-item' }, [
+            el('span', { className: `dot dot-aligned ${dotFor(finding.level)}` }),
+            el('div', { className: 'row-main' }, [
+              el('div', { className: 'row-title mono', textContent: finding.id }),
+              el('div', { className: 'row-sub', textContent: finding.message })
+            ])
+          ])
+        ))
+      ]));
+    }
+    return cards;
   }
 
   function buildChecksCard(data, isRelease) {
@@ -99,15 +188,30 @@
     ]);
   }
 
-  function renderDoctorTab({ onRefresh } = {}) {
+  function renderDoctorTab({ onRefresh, onRunVerify } = {}) {
     const root = $('tab-doctor');
     clearChildren(root);
     if (!state.cwd) return;
 
-    const isRelease = state.doctorMode === 'release';
-    const data = isRelease ? state.releaseData : state.doctorData;
-    root.appendChild(buildDoctorToolbar(isRelease, onRefresh));
+    const mode = state.doctorMode;
+    root.appendChild(buildDoctorToolbar(mode, { onRefresh, onRunVerify: onRunVerify || (() => {}) }));
 
+    if (mode === 'verify') {
+      if (!state.verifyData) {
+        root.appendChild(el('div', {
+          className: 'panel-card small muted',
+          textContent: 'Analizando diff y estado de verificación…'
+        }));
+        return;
+      }
+      for (const card of renderVerifyView(state.verifyData)) {
+        root.appendChild(card);
+      }
+      return;
+    }
+
+    const isRelease = mode === 'release';
+    const data = isRelease ? state.releaseData : state.doctorData;
     if (!data) {
       root.appendChild(el('div', {
         className: 'panel-card small muted',
@@ -122,5 +226,5 @@
     }
   }
 
-  swf.views.doctor = { renderDoctorTab };
+  swf.views.doctor = { renderDoctorTab, renderVerifyView };
 })(swf);

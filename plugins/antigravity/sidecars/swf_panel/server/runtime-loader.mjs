@@ -30,7 +30,10 @@ export async function loadRuntimeModules(baseDir) {
     guideCmdMod,
     logCmdMod,
     commandsCmdMod,
-    wikiMod
+    wikiMod,
+    verifyMod,
+    verifyCmdMod,
+    specsMod
   ] = await Promise.all([
     importRuntime('src/constants.mjs'),
     importRuntime('src/git.mjs'),
@@ -43,7 +46,10 @@ export async function loadRuntimeModules(baseDir) {
     importRuntime('src/commands/guide.mjs'),
     importRuntime('src/commands/log.mjs'),
     importRuntime('src/commands/commands.mjs'),
-    importRuntime('src/wiki.mjs')
+    importRuntime('src/wiki.mjs'),
+    importRuntime('src/verify.mjs'),
+    importRuntime('src/commands/verify.mjs'),
+    importRuntime('src/specs.mjs')
   ]);
 
   return {
@@ -58,6 +64,9 @@ export async function loadRuntimeModules(baseDir) {
     guideCmdMod,
     logCmdMod,
     commandsCmdMod,
-    wikiMod
+    wikiMod,
+    verifyMod,
+    verifyCmdMod,
+    specsMod
   };
 }
