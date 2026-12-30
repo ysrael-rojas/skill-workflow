@@ -37,3 +37,27 @@
 ## [2026-12-29] compile | Gotcha [G-006] Sidecar UI de Antigravity debe servir JS clasico (sin script type=module)
 - Tipo: `gotcha` en `gotchas.md`
 - Fuentes: `plugins/antigravity/sidecars/swf_panel/index.html`, `plugins/antigravity/sidecars/swf_panel/main.mjs`, `plugins/antigravity/sidecars/swf_panel/app.js`
+
+## [2026-12-30] resolve | [G-001] promoted
+- Movido de `## Activas` a `## Resueltas / Promovidas`: `session-start-hook.mjs` no debe contener imports relativos
+- Nota: Blindado por Checks 10 y 11 de scripts/check.mjs (0 imports relativos y paridad de constantes)
+
+## [2026-12-30] resolve | [G-002] promoted
+- Movido de `## Activas` a `## Resueltas / Promovidas`: Paridad y finales de línea LF estrictos en contratos y hooks
+- Nota: Blindado por Checks 2, 3, 4 y 13 de scripts/check.mjs (LF, paridad hooks/CONTRACT.md y tokens pre-commit)
+
+## [2026-12-30] resolve | [G-003] promoted
+- Movido de `## Activas` a `## Resueltas / Promovidas`: Firma top-level y paridad de seguridad en session-start-hook.mjs
+- Nota: Cubierto por test/v160.test.mjs (canonicalizeProjectPath) y test/clean-code-regressions.test.mjs [B-7]
+
+## [2026-12-30] resolve | [G-004] promoted
+- Movido de `## Activas` a `## Resueltas / Promovidas`: Esquema hooks.json de Antigravity y preservacion de hooks de terceros en Claude
+- Nota: Cubierto por test/cli.test.mjs (hooks.json POSIX) y test/v170.test.mjs (B4 Claude settings.json)
+
+## [2026-12-30] resolve | [G-005] resolved
+- Movido de `## Activas` a `## Resueltas / Promovidas`: Empaquetado sincronizado del Sidecar UI ES modules sin bundler
+- Nota: Superado por bundle IIFE clásico (G-006); paridad de CLIENT_BUNDLE_FILES cubierta por test/ui-plugin.test.mjs
+
+## [2026-12-30] resolve | [G-006] promoted
+- Movido de `## Activas` a `## Resueltas / Promovidas`: Sidecar UI de Antigravity debe servir JS clasico (sin script type=module)
+- Nota: Cubierto por test/ui-plugin.test.mjs (sin type=module, bundle IIFE clásico y paridad CLIENT_BUNDLE_FILES)
