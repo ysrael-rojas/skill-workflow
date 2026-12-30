@@ -13,7 +13,22 @@ const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
 const CLI = path.join(ROOT, 'bin', 'cli.mjs');
 const HOOK = path.join(ROOT, 'src', 'hooks', 'session-start-hook.mjs');
-const SIDECAR_MAIN = path.join(ROOT, 'plugins', 'antigravity', 'sidecars', 'swf_panel', 'main.mjs');
+const SIDECAR_DIR = path.join(ROOT, 'plugins', 'antigravity', 'sidecars', 'swf_panel');
+const SIDECAR_MAIN = path.join(SIDECAR_DIR, 'main.mjs');
+
+function collectRelativeJsFiles(rootDir, currentDir = rootDir) {
+  const files = [];
+  for (const entry of fs.readdirSync(currentDir, { withFileTypes: true })) {
+    const fullPath = path.join(currentDir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...collectRelativeJsFiles(rootDir, fullPath));
+      continue;
+    }
+    if (!entry.name.endsWith('.js')) continue;
+    files.push(path.relative(rootDir, fullPath).replace(/\\/g, '/'));
+  }
+  return files;
+}
 
 function makeTempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -344,4 +359,27 @@ test('session-start-hook registra active-workspaces.json y emite pill sidecar://
     fs.rmSync(home, { recursive: true, force: true });
     fs.rmSync(repo, { recursive: true, force: true });
   }
+});
+
+test('CLIENT_BUNDLE_FILES en main.mjs cubre exactamente todos los módulos client/**/*.js y app.js', () => {
+  const mainSource = fs.readFileSync(SIDECAR_MAIN, 'utf8');
+  const blockMatch = mainSource.match(/const\s+CLIENT_BUNDLE_FILES\s*=\s*\[([\s\S]*?)\];/);
+  assert.ok(blockMatch, 'No se encontró CLIENT_BUNDLE_FILES en main.mjs');
+
+  const listed = [...blockMatch[1].matchAll(/['"]([^'"]+)['"]/g)].map((m) => m[1]);
+  assert.ok(listed.length > 0, 'CLIENT_BUNDLE_FILES no debe estar vacío');
+  assert.equal(new Set(listed).size, listed.length, 'CLIENT_BUNDLE_FILES no debe tener duplicados');
+
+  for (const relPath of listed) {
+    assert.equal(
+      fs.existsSync(path.join(SIDECAR_DIR, relPath)),
+      true,
+      `Entrada huérfana en CLIENT_BUNDLE_FILES: ${relPath}`
+    );
+  }
+
+  const clientJsFiles = collectRelativeJsFiles(SIDECAR_DIR, path.join(SIDECAR_DIR, 'client'));
+  const expected = [...clientJsFiles, 'app.js'].sort();
+  assert.deepEqual([...listed].sort(), expected);
+  assert.equal(listed.at(-1), 'app.js', 'app.js debe cargarse al final del bundle IIFE');
 });
