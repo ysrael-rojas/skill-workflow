@@ -69,3 +69,7 @@
 ## [2026-12-30] compile | Fase 2 v1.8.0: Quality Gate mecánico swf verify
 - Páginas: `architecture.md`, `log.md`
 - Motivo: Documentar `src/verify/{commands,diff-scanner,risk,cache}.mjs`, barrel `src/verify.mjs`, comando CLI `swf verify` (estados `OK`/`FAIL`/`SKIP`/`NOT_RUN`, diff scanner anti falsos positivos, riesgo Tier `0/1/2` leído desde rama base y cache `.git/swf-verify-last.json`) e integración en `swf release --check`.
+
+## [2026-12-30] compile | Fase 3 v1.8.0: Compounding Loop, Escapes, lector de Specs y aviso en SessionStart
+- Páginas: `architecture.md`, `log.md`
+- Motivo: Documentar `src/specs.mjs` (repo y external), `recommendPromotionLevel` + `detectGitEscapes` en `src/wiki/review.mjs`, aviso autocontenido de 1 línea del Spec activo en `src/hooks/session-start-hook.mjs` y paridad `SPECS_REPO_DIR` en `scripts/check.mjs`.

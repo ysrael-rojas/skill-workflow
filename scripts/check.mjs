@@ -375,6 +375,7 @@ async function checkHookConstantParity(reporter) {
     WIKI_MAX_LINES: String(constants.WIKI_MAX_LINES),
     WIKI_MAX_BYTES: String(constants.WIKI_MAX_BYTES),
     WIKI_REPO_DIR: String(constants.WIKI_REPO_DIR),
+    SPECS_REPO_DIR: String(constants.SPECS_REPO_DIR),
     DEFAULT_REPO: String(constants.DEFAULT_REPO)
   };
 

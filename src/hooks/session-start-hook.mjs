@@ -19,6 +19,7 @@ const PROTECTED_BRANCHES = new Set(['main', 'master']);
 const WIKI_MAX_LINES = 40;
 const WIKI_MAX_BYTES = 2560;
 const WIKI_REPO_DIR = 'docs/wiki';
+const SPECS_REPO_DIR = 'docs/specs';
 const WIKI_TRUNCATION_NOTICE = '\n... (truncado; ejecuta "swf wiki lint")';
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 2000;
@@ -500,6 +501,80 @@ function resolveWikiBlock(cwd, paths, projectManifest) {
   return '';
 }
 
+function parseSpecQuickMeta(rawContent) {
+  const normalized = normalizeLf(rawContent);
+  const fmMatch = normalized.match(/^---\n([\s\S]*?)\n---\n?/);
+  if (!fmMatch) return null;
+  const data = parseYamlMini(fmMatch[1]);
+  const status = typeof data.status === 'string' ? data.status.trim().toLowerCase() : '';
+  if (status !== 'in-progress' && status !== 'approved') return null;
+
+  const body = normalized.slice(fmMatch[0].length);
+  let tasksDone = 0;
+  let tasksTotal = 0;
+  let inFence = false;
+  for (const line of body.split('\n')) {
+    if (/^\s*(?:```|~~~)/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const match = line.match(/^\s*-\s+\[([ xX])\]\s+/);
+    if (!match) continue;
+    tasksTotal += 1;
+    if (match[1].toLowerCase() === 'x') tasksDone += 1;
+  }
+  return { status, tasksDone, tasksTotal };
+}
+
+function resolveActiveSpecNotice(cwd, paths) {
+  const registry = readJsonSafe(paths.wikisRegistryJson);
+  const match = findRegistryEntryForDir(cwd, registry);
+  let specsDir = path.join(cwd, SPECS_REPO_DIR);
+  let isExternal = false;
+  if (match && match.entry?.mode === 'external' && match.entry?.enabled !== false && typeof match.entry.wikiDir === 'string') {
+    const extSpecs = path.join(match.entry.wikiDir, 'specs');
+    if (fs.existsSync(extSpecs)) {
+      specsDir = extSpecs;
+      isExternal = true;
+    }
+  }
+  if (!fs.existsSync(specsDir)) return '';
+
+  let fileNames = [];
+  try {
+    fileNames = fs.readdirSync(specsDir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.md') && entry.name.toLowerCase() !== 'readme.md')
+      .map((entry) => entry.name)
+      .sort((a, b) => b.localeCompare(a));
+  } catch {
+    return '';
+  }
+
+  let approvedCandidate = null;
+  let selected = null;
+  for (const fileName of fileNames) {
+    try {
+      const meta = parseSpecQuickMeta(fs.readFileSync(path.join(specsDir, fileName), 'utf8'));
+      if (!meta) continue;
+      const rawPath = isExternal ? path.join(specsDir, fileName) : path.posix.join(SPECS_REPO_DIR, fileName);
+      const displayPath = rawPath.replace(/\\/g, '/').replace(/[\r\n]/g, '').slice(0, 120);
+      const candidate = { displayPath, ...meta };
+      if (meta.status === 'in-progress') {
+        selected = candidate;
+        break;
+      }
+      if (!approvedCandidate) approvedCandidate = candidate;
+    } catch {
+      // Ignore unreadable spec files.
+    }
+  }
+
+  const active = selected || approvedCandidate;
+  if (!active) return '';
+  return `[skill-workflow] Spec activo: ${active.displayPath} (${active.status}, ${active.tasksDone}/${active.tasksTotal} tareas) — léelo antes de continuar.`;
+}
+
 // ---------------------------------------------------------------------------
 // 5. Project Detection & Workspace Tracking
 // ---------------------------------------------------------------------------
@@ -639,7 +714,7 @@ function collectGitNotices(cwd, isManagedProject) {
   return notices;
 }
 
-function composeInstruction({ updateNotices, gitNotices, guideEnabled, uiPluginAvailable, wikiBlock }) {
+function composeInstruction({ updateNotices, gitNotices, guideEnabled, uiPluginAvailable, activeSpecNotice, wikiBlock }) {
   const segments = [];
   if (updateNotices.length > 0 || gitNotices.length > 0) {
     const combined = [...updateNotices, ...gitNotices].join(' ');
@@ -653,6 +728,10 @@ function composeInstruction({ updateNotices, gitNotices, guideEnabled, uiPluginA
     segments.push(
       '[skill-workflow] Modo guía Git activo (gitGuide: true): al terminar cambios o cuando corresponda hacer commit, push o PR, incluye la recomendación de commit, comandos listos para copiar en la rama actual y título/contenido/pasos de PR (consola y web GitHub) o sugiere ejecutar "swf guide", sin ejecutar commit ni push por tu cuenta.'
     );
+  }
+
+  if (activeSpecNotice) {
+    segments.push(activeSpecNotice);
   }
 
   if (uiPluginAvailable) {
@@ -721,8 +800,9 @@ async function main() {
 
   const guideEnabled = Boolean(projectManifest && projectManifest.gitGuide === true);
   const uiPluginAvailable = !claudeHost && isManagedProject && hasAntigravityUiPlugin(paths);
+  const activeSpecNotice = isManagedProject ? resolveActiveSpecNotice(cwd, paths) : '';
   const wikiBlock = resolveWikiBlock(cwd, paths, projectManifest);
-  const instruction = composeInstruction({ updateNotices, gitNotices, guideEnabled, uiPluginAvailable, wikiBlock });
+  const instruction = composeInstruction({ updateNotices, gitNotices, guideEnabled, uiPluginAvailable, activeSpecNotice, wikiBlock });
 
   if (!instruction) {
     process.stdout.write('{}\n');

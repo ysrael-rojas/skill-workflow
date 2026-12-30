@@ -9,6 +9,7 @@ sources:
   - src/security-rules.mjs
   - src/detect.mjs
   - src/verify.mjs
+  - src/specs.mjs
   - src/commands/verify.mjs
   - src/wiki.mjs
   - src/hooks/session-start-hook.mjs
@@ -38,13 +39,14 @@ CLI y Agent Skills en Node.js `>= 18` ESM con **0 dependencias** (`dependencies`
 - `markdown.mjs`: `stripHtmlComments`, `stripFencedCodeBlocks`, `iterateVisibleMarkdownLines` (fences + comentarios 1/varias líneas).
 - `frontmatter.mjs` / `context.mjs`: YAML mínimo y extracto compacto (`<=40` L / `2560` B) con escape XML.
 - `lint.mjs`: 7 verificadores cohesivos, caché de `git log`, esquema unificado `{ id, level, file, line, message }` (incluido `wiki-disabled`).
-- `review.mjs`: parser determinista de `gotchas.md` (`parseGotchasContent`/`parseGotchasFile`).
+- `src/specs.mjs`: lector de specs (`docs/specs/*.md` o `~/.skill-workflow/wikis/<slug>/specs/*.md` en modo `external`), checklists sin bloques fenced, `swarmReady` y `activeSpec`.
+- `src/wiki.mjs` + `src/wiki/review.mjs`: parser determinista de `gotchas.md`, escalera de promoción *Compounding Loop* (`recommendPromotionLevel`) y detección de *escapes* desde `git revert` (`detectGitEscapes`).
 - `mutate.mjs` → barrel sobre `lifecycle.mjs` (guarda `manifestState.corrupted`) y `gotchas.mjs` (sin `new RegExp` dinámico).
 - `src/commands/wiki.mjs`: dispatcher sobre `src/commands/wiki/{shared,lifecycle,inspect,gotchas}.mjs`.
 
 ## 4. Hook `SessionStart` (`src/hooks/session-start-hook.mjs`)
 - **0 imports relativos** (copiado suelto a `~/.skill-workflow/`), 6 secciones internas, dual-host (**Antigravity** `injectSteps` / **Claude** `hookSpecificOutput`).
-- Paridad con `registry.mjs` (`canonicalizeProjectPath`, `isContainedInside(child, parent)`, `resolveContainedRepoDir`), `writeJsonAtomicSafe` (limpia `.tmp`) y `<wiki_index untrusted="true">`.
+- Paridad con `registry.mjs` (`canonicalizeProjectPath`, `isContainedInside(child, parent)`, `resolveContainedRepoDir`), `writeJsonAtomicSafe` (limpia `.tmp`), `<wiki_index untrusted="true">` y aviso de 1 línea del Spec activo (`SPECS_REPO_DIR`, solo ruta/estado/conteo).
 - Registra `active-workspaces.json` (tope 50) y pill `sidecar://skill-workflow/swf_panel/` **solo en Antigravity**.
 
 ## 5. Sidecar UI Antigravity (`plugins/antigravity/sidecars/swf_panel/`)
