@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { ALL_SKILLS, CORE_SKILLS, OPTIONAL_SKILLS } from '../../constants.mjs';
 import { readJsonState, writeJsonAtomic } from '../../json-store.mjs';
 import { isPlainObject } from './cli-io.mjs';
 
@@ -266,21 +268,30 @@ export function removeGeminiSessionStartHook(hooksJsonPath, { dryRun = false } =
  * Returns the canonical list of global skill target directories.
  */
 export function getGlobalSkillTargets(paths, { includeClaude = false, includeWiki = false } = {}) {
-  const targets = [
-    { source: 'skill-workflow', dest: paths.geminiSkillDir },
-    { source: 'skill-workflow', dest: paths.globalSkillDir }
-  ];
+  const roots = [paths.geminiSkillsDir, paths.globalSkillsDir];
   if (includeClaude) {
-    targets.push({ source: 'skill-workflow', dest: paths.claudeSkillDir });
+    roots.push(paths.claudeSkillsDir);
   }
-  if (includeWiki) {
-    targets.push(
-      { source: 'llm-wiki', dest: paths.geminiWikiSkillDir },
-      { source: 'llm-wiki', dest: paths.globalWikiSkillDir }
-    );
-    if (includeClaude) {
-      targets.push({ source: 'llm-wiki', dest: paths.claudeWikiSkillDir });
+  const skillNames = includeWiki ? [...CORE_SKILLS, ...OPTIONAL_SKILLS] : CORE_SKILLS;
+  const targets = [];
+  for (const skillName of skillNames) {
+    for (const rootDir of roots) {
+      targets.push({ source: skillName, dest: path.join(rootDir, skillName) });
     }
   }
   return targets;
+}
+
+/**
+ * Returns every installable skill directory across Gemini, Agents, and Claude roots.
+ */
+export function getAllGlobalSkillDirs(paths) {
+  const roots = [paths.geminiSkillsDir, paths.globalSkillsDir, paths.claudeSkillsDir];
+  const dirs = [];
+  for (const rootDir of roots) {
+    for (const skillName of ALL_SKILLS) {
+      dirs.push(path.join(rootDir, skillName));
+    }
+  }
+  return dirs;
 }

@@ -61,3 +61,7 @@
 ## [2026-12-30] resolve | [G-006] promoted
 - Movido de `## Activas` a `## Resueltas / Promovidas`: Sidecar UI de Antigravity debe servir JS clasico (sin script type=module)
 - Nota: Cubierto por test/ui-plugin.test.mjs (sin type=module, bundle IIFE clásico y paridad CLIENT_BUNDLE_FILES)
+
+## [2026-12-30] compile | Fase 1 v1.8.0: SSOT skills, Capa A 1P/2P, docs/specs y soporte mobile
+- Páginas: `architecture.md`, `log.md`
+- Motivo: Documentar `CORE_SKILLS`/`OPTIONAL_SKILLS` en `src/constants.mjs`, triage en 4 carriles (0/1/2 puertas) y autoría Git humana en `CONTRACT.md`, las 3 nuevas skills (`spec-and-slice`, `debug`, `security-audit`), `docs/specs/` fuera de `docs/wiki/`, firmas móviles en `security-rules.mjs`/`pre-commit`/`.gitignore`/CI y autodetección Flutter/Android en `detect.mjs`.

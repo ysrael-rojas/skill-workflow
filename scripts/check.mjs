@@ -2,13 +2,14 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ALL_SKILLS } from '../src/constants.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
 
 const SIDECAR_REL_DIR = 'plugins/antigravity/sidecars/swf_panel';
-const SKILL_PATHS = ['skills/skill-workflow/SKILL.md', 'skills/llm-wiki/SKILL.md'];
+const SKILL_PATHS = ALL_SKILLS.map((name) => `skills/${name}/SKILL.md`);
 const MAX_SKILL_DESCRIPTION_LEN = 250;
 const SEMVER_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
@@ -51,7 +52,7 @@ const ENGRAM_CHECK_FILES = [
 ];
 
 const HOOK_PARITY_NAMES = ['pre-commit', 'pre-push'];
-const REQUIRED_PRECOMMIT_TOKENS = ['-c core.quotepath=false', 'whsec_', 'npm_', '://'];
+const REQUIRED_PRECOMMIT_TOKENS = ['-c core.quotepath=false', 'whsec_', 'npm_', '://', '*.keystore', 'authkey_*.p8'];
 
 function createReporter() {
   const passed = [];

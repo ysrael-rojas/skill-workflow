@@ -16,7 +16,15 @@ export const SENSITIVE_EXACT_NAMES = new Set([
 
 export const SENSITIVE_EXTENSIONS = [
   '.pem',
-  '.key'
+  '.key',
+  '.keystore',
+  '.jks',
+  '.p12',
+  '.mobileprovision'
+];
+
+export const SENSITIVE_NAME_PATTERNS = [
+  { name: 'apple-auth-key', regex: /^authkey_[^/]+\.p8$/i, posix: 'authkey_[^/]+\\.p8' }
 ];
 
 /**
@@ -35,6 +43,9 @@ export function isSensitiveFile(filePath) {
     return true;
   }
   if (SENSITIVE_EXACT_NAMES.has(base)) {
+    return true;
+  }
+  if (SENSITIVE_NAME_PATTERNS.some((pattern) => pattern.regex.test(base))) {
     return true;
   }
   return false;

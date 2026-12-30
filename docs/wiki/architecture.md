@@ -1,10 +1,13 @@
 ---
 title: Arquitectura de skill-workflow
 status: active
-updated: 2026-12-29
+updated: 2026-12-30
 sources:
   - package.json
   - bin/cli.mjs
+  - src/constants.mjs
+  - src/security-rules.mjs
+  - src/detect.mjs
   - src/wiki.mjs
   - src/hooks/session-start-hook.mjs
 ---
@@ -12,14 +15,16 @@ sources:
 
 CLI y Agent Skills en Node.js `>= 18` ESM con **0 dependencias** (`dependencies`/`devDependencies`) para gobernanza de desarrollo y memoria persistente opcional (LLM Wiki).
 
-## 1. Dos capas
-- **Capa A (`CONTRACT.md`):** núcleo universal (Git/GitHub, `main`/`dev`/`hotfix/*`, triage, aislamiento BD/secretos). Paridad exacta con `.agents/rules/contract.md` y `skills/skill-workflow/references/contract.md`.
+## 1. Dos capas y catálogo de skills
+- **Capa A (`CONTRACT.md`):** núcleo universal (Git/GitHub, `main`/`dev`/`hotfix/*`, autoría Git siempre humana, triage en 4 carriles con 0/1/2 puertas, persistencia de specs en `docs/specs/` o externa, aislamiento BD/secretos). Paridad exacta LF con `.agents/rules/contract.md` y `skills/skill-workflow/references/contract.md`.
 - **Capa B (`AGENTS.md`):** perfil local (comandos de verificación, BD o `N/A`, bloque opcional `<!-- skill-workflow:wiki:start/end -->`).
+- **SSOT de skills (`src/constants.mjs`):** `CORE_SKILLS` (`skill-workflow`, `spec-and-slice`, `debug`, `security-audit`) + `OPTIONAL_SKILLS` (`llm-wiki`). Consumido por `global-hooks.mjs`, `install-global`, `uninstall-global`, `doctor` y `scripts/check.mjs`.
 
 ## 2. CLI y módulos base (`bin/`, `src/`)
 - `bin/cli.mjs` + `src/cli-spec.mjs` → barrel sobre `src/cli/{flags,commands-spec,help-formatter}.mjs` (`SHORT_FLAG_ALIASES`, tabla `COMMAND_HANDLERS`, `VALUE_FLAGS` derivado, `VERSION`/`HELP` case-insensitive).
 - `src/git.mjs` + `src/git-guide.mjs` → façade sobre `src/git/{shell-quote,commit-advisor,pr-advisor}.mjs` + `src/git-graph.mjs` (`isProtectedBranch`, `listTrackedSensitiveFiles`, `detectDefaultShell` unificado, manejo estricto de Rulesets API).
-- `src/security-rules.mjs`: SSOT de archivos sensibles, 14 `SECRET_RULES` y `POSIX_SECRET_PATTERN` derivado (compartido con `src/ci-template.mjs` y `pre-commit`).
+- `src/detect.mjs`: autodetección de stacks **Node**, **Python**, **Go**, **Rust**, **Flutter** (`pubspec.yaml`) y **Android/Gradle** (`build.gradle*` / `settings.gradle*`).
+- `src/security-rules.mjs`: SSOT de archivos sensibles (incluye firmas móviles `*.keystore`, `*.jks`, `*.p12`, `*.mobileprovision`, `AuthKey_*.p8` vía `SENSITIVE_NAME_PATTERNS`), 14 `SECRET_RULES` y `POSIX_SECRET_PATTERN` derivado (compartido con `src/ci-template.mjs`, `.gitignore` y `pre-commit`).
 - `src/json-store.mjs`: `readJsonState` (`ok`/`missing`/`corrupted`), `readJsonIfExists`, `writeJsonAtomic`.
 - `src/semver.mjs`: SemVer 2.0.0 completo (prereleases y `+build`).
 - `src/ui.mjs`: helpers ANSI (`renderHeader`, `renderBoxBanner`, `renderSectionDivider`, `renderBadge`, `renderStatusLine`, `renderNextStep`, `detectDefaultShell`, `formatShellCommands`).

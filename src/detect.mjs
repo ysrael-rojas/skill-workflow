@@ -217,6 +217,48 @@ function detectRustStack() {
   };
 }
 
+const ANDROID_GRADLE_MARKERS = [
+  'build.gradle',
+  'build.gradle.kts',
+  'settings.gradle',
+  'settings.gradle.kts'
+];
+
+function detectFlutterStack() {
+  return {
+    stack: 'flutter',
+    lintCmd: 'flutter analyze',
+    typecheckCmd: 'flutter analyze',
+    testCmd: 'flutter test',
+    buildCmd: 'flutter build apk --debug',
+    packageManager: null,
+    hasLockfile: false,
+    pythonDepsFile: null,
+    ciCommands: [
+      { name: 'Analyze', run: 'flutter analyze' },
+      { name: 'Test', run: 'flutter test' }
+    ]
+  };
+}
+
+function detectAndroidGradleStack(cwd) {
+  const gradleCmd = fileExists(cwd, 'gradlew') ? './gradlew' : 'gradle';
+  return {
+    stack: 'android',
+    lintCmd: `${gradleCmd} lint`,
+    typecheckCmd: `${gradleCmd} compileDebugKotlin (o assembleDebug)`,
+    testCmd: `${gradleCmd} test`,
+    buildCmd: `${gradleCmd} assembleDebug`,
+    packageManager: null,
+    hasLockfile: false,
+    pythonDepsFile: null,
+    ciCommands: [
+      { name: 'Lint', run: `${gradleCmd} lint` },
+      { name: 'Test', run: `${gradleCmd} test` }
+    ]
+  };
+}
+
 function createGenericStackProfile() {
   return {
     stack: 'generic',
@@ -238,6 +280,10 @@ function resolveStackProfile({ cwd, pkg, pyText, hasGoMod, hasCargoToml }) {
   }
   if (hasGoMod) return detectGoStack();
   if (hasCargoToml) return detectRustStack();
+  if (fileExists(cwd, 'pubspec.yaml')) return detectFlutterStack();
+  if (ANDROID_GRADLE_MARKERS.some((marker) => fileExists(cwd, marker))) {
+    return detectAndroidGradleStack(cwd);
+  }
   return createGenericStackProfile();
 }
 
