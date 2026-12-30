@@ -1,5 +1,5 @@
 ((swf) => {
-  const { apiGet, apiGetLatest, withQuery } = swf.api;
+  const { apiGet, apiGetLatest, apiPost, withQuery } = swf.api;
   const { $, isTypingInForm, showErrorToast, showToast, syncScheme } = swf.dom;
   const {
     ALL_TABS,
@@ -58,6 +58,7 @@
       state.cwd = data.cwd || state.cwd;
       state.snap = data;
       renderHeader({ onSwitchProject: handleSwitchProject });
+      renderSubtabs((id) => setActiveTab(id));
       if (state.tab === 'graph' && !isTypingInForm()) renderCurrentGraph();
     } catch {
       setLiveStatus(false);
@@ -76,10 +77,43 @@
     }
   }
 
-  async function refreshDoctor() {
+  async function refreshVerify() {
     if (!state.cwd) return;
     try {
-      const mode = state.doctorMode;
+      const { stale, data } = await apiGetLatest('doctor', withQuery('/api/verify'));
+      if (stale) return;
+      state.verifyData = data;
+      renderDoctorTab({ onRefresh: refreshDoctor, onRunVerify: runVerifyFull });
+    } catch (err) {
+      showErrorToast(err.message);
+    }
+  }
+
+  async function runVerifyFull() {
+    if (!state.cwd || state.verifyRunning) return;
+    state.verifyRunning = true;
+    renderDoctorTab({ onRefresh: refreshDoctor, onRunVerify: runVerifyFull });
+    try {
+      const data = await apiPost('/api/verify/run', { cwd: state.cwd, confirm: true });
+      state.verifyData = data;
+      showToast(data.ok ? 'Verify en verde' : 'Verify falló');
+      await pollState({ force: true });
+    } catch (err) {
+      showErrorToast(err.message);
+    } finally {
+      state.verifyRunning = false;
+      renderDoctorTab({ onRefresh: refreshDoctor, onRunVerify: runVerifyFull });
+    }
+  }
+
+  async function refreshDoctor() {
+    if (!state.cwd) return;
+    const mode = state.doctorMode;
+    if (mode === 'verify') {
+      await refreshVerify();
+      return;
+    }
+    try {
       const endpoint = mode === 'release' ? '/api/release' : '/api/doctor';
       const { stale, data } = await apiGetLatest(
         'doctor',
@@ -88,19 +122,49 @@
       if (stale) return;
       if (mode === 'release') state.releaseData = data;
       else state.doctorData = data;
-      renderDoctorTab({ onRefresh: refreshDoctor });
+      renderDoctorTab({ onRefresh: refreshDoctor, onRunVerify: runVerifyFull });
     } catch (err) {
       showErrorToast(err.message);
     }
   }
 
+  async function refreshSpecs() {
+    if (!state.cwd) return;
+    try {
+      const { stale, data } = await apiGetLatest('specs', withQuery('/api/specs'));
+      if (stale) return;
+      state.specsData = data;
+      renderLogTab({
+        onRefresh: refreshChangelog,
+        onPollState: () => pollState({ force: true }),
+        onSwitchLogMode: switchLogMode
+      });
+    } catch (err) {
+      showErrorToast(err.message);
+    }
+  }
+
+  function switchLogMode(mode) {
+    state.logMode = mode === 'specs' ? 'specs' : 'micro';
+    if (state.logMode === 'specs') void refreshSpecs();
+    else void refreshChangelog();
+  }
+
   async function refreshChangelog() {
     if (!state.cwd) return;
+    if (state.logMode === 'specs') {
+      await refreshSpecs();
+      return;
+    }
     try {
       const { stale, data } = await apiGetLatest('changelog', withQuery('/api/changelog'));
       if (stale) return;
       state.changelog = data;
-      renderLogTab({ onRefresh: refreshChangelog });
+      renderLogTab({
+        onRefresh: refreshChangelog,
+        onPollState: () => pollState({ force: true }),
+        onSwitchLogMode: switchLogMode
+      });
     } catch (err) {
       showErrorToast(err.message);
     }
@@ -191,13 +255,16 @@
     state.selectedNodeId = null;
     state.guide = null;
     state.doctorData = null;
+    state.verifyData = null;
     state.releaseData = null;
+    state.specsData = null;
     state.changelog = null;
     state.wiki = null;
 
     $('project-popover').classList.add('hidden');
     $('project-btn').setAttribute('aria-expanded', 'false');
     renderHeader({ onSwitchProject: handleSwitchProject });
+    renderSubtabs((id) => setActiveTab(id));
     if (state.tab === 'graph') renderCurrentGraph();
     else if (previousCwd !== state.cwd || previousEtag !== state.etag) await loadTab(state.tab);
   }

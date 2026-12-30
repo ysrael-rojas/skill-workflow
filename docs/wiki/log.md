@@ -61,3 +61,19 @@
 ## [2026-12-30] resolve | [G-006] promoted
 - Movido de `## Activas` a `## Resueltas / Promovidas`: Sidecar UI de Antigravity debe servir JS clasico (sin script type=module)
 - Nota: Cubierto por test/ui-plugin.test.mjs (sin type=module, bundle IIFE clásico y paridad CLIENT_BUNDLE_FILES)
+
+## [2026-12-30] compile | Fase 1 v1.8.0: SSOT skills, Capa A 1P/2P, docs/specs y soporte mobile
+- Páginas: `architecture.md`, `log.md`
+- Motivo: Documentar `CORE_SKILLS`/`OPTIONAL_SKILLS` en `src/constants.mjs`, triage en 4 carriles (0/1/2 puertas) y autoría Git humana en `CONTRACT.md`, las 3 nuevas skills (`spec-and-slice`, `debug`, `security-audit`), `docs/specs/` fuera de `docs/wiki/`, firmas móviles en `security-rules.mjs`/`pre-commit`/`.gitignore`/CI y autodetección Flutter/Android en `detect.mjs`.
+
+## [2026-12-30] compile | Fase 2 v1.8.0: Quality Gate mecánico swf verify
+- Páginas: `architecture.md`, `log.md`
+- Motivo: Documentar `src/verify/{commands,diff-scanner,risk,cache}.mjs`, barrel `src/verify.mjs`, comando CLI `swf verify` (estados `OK`/`FAIL`/`SKIP`/`NOT_RUN`, diff scanner anti falsos positivos, riesgo Tier `0/1/2` leído desde rama base y cache `.git/swf-verify-last.json`) e integración en `swf release --check`.
+
+## [2026-12-30] compile | Fase 3 v1.8.0: Compounding Loop, Escapes, lector de Specs y aviso en SessionStart
+- Páginas: `architecture.md`, `log.md`
+- Motivo: Documentar `src/specs.mjs` (repo y external), `recommendPromotionLevel` + `detectGitEscapes` en `src/wiki/review.mjs`, aviso autocontenido de 1 línea del Spec activo en `src/hooks/session-start-hook.mjs` y paridad `SPECS_REPO_DIR` en `scripts/check.mjs`.
+
+## [2026-12-30] compile | Fase 4 y release v1.8.0: Sidecar UI completo y bump de versión
+- Páginas: `index.md`, `architecture.md`, `log.md`
+- Motivo: Documentar rutas `/api/specs`, `/api/verify`, `/api/verify/run` (con guarda `confirm: true`), badges en subpestañas, banner Spec activo + chip `Verify` en `Grafo`, `Registro` (`Micro-cambios | Specs`), `Auditoría` (`Doctor | Verify | Pre-Release`), `Escapes` en `Wiki`, `Flujos / Skills` en `Comandos` y bump final a `v1.8.0`.

@@ -4,7 +4,7 @@ description: "Trigger: skill-workflow, inicializar contrato, dev vs main, triage
 license: MIT
 metadata:
   author: "ysrael-rojas"
-  version: "1.7.0"
+  version: "1.8.0"
 ---
 
 ## Activation Contract
@@ -20,9 +20,10 @@ Do not activate when the user explicitly overrides the branch policy for an exte
 
 - Read `references/contract.md` when the full Layer A specification is needed.
 - Never commit or edit on `main`/`master`; develop on `dev` or short `feat/*`/`fix/*` branches from `dev`.
+- Keep Git authorship strictly human: never add AI `Co-Authored-By` trailers or tool footers to commits or PRs.
 - Never run `git push`, create a GitHub repo, or apply contract updates without explicit user confirmation.
 - If a newer `skill-workflow` version is detected, notify the user and ask before running `update` or `install-global`.
-- Classify every edit before touching files: if uncertain between micro-change and significant change, treat it as significant and get plan approval first.
+- Classify every request before touching files across the 4 lanes (read-only, micro-change, medium 1-gate, large 2-gate); if uncertain, escalate to the stricter lane and persist specs in `docs/specs/` (or external wiki `specs/`).
 - Never run seeds or destructive resets against production databases, and never commit real `.env` secrets.
 - When running `swf install-global` or `swf init`, ask the user in chat about optional LLM Wiki first and always pass `--with-wiki` or `--no-wiki` explicitly (never block waiting on an interactive CLI prompt).
 
@@ -34,8 +35,12 @@ Do not activate when the user explicitly overrides the branch policy for an exte
 | Folder is not a Git repository | Warn user; offer `git init -b main` + `dev` or proceed locally without Git |
 | Missing `origin` GitHub remote | Warn non-blockingly and show `gh repo create` / `git remote add` commands |
 | Active branch is `main` or `master` | Switch to `dev` (or create `dev` from `main` in own repo with commits) |
+| Read-only request (question, review, audit) | Answer without editing any file |
 | Micro-change (1–2 files, no DB/contract/deps/CI/auth impact) | Edit on `dev`, run minimal check, log in `docs/registro-cambios.md` without commit SHA |
-| Significant change (logic, DB, API, deps, CI/CD, env, >2 files, or doubt) | Read-only research -> questions -> written plan -> explicit approval -> implement on `dev` -> full verify |
+| Medium change (3+ files, bounded logic, no irreversible decisions) | Delegate to `spec-and-slice`: save compact spec + tasks in `docs/specs/`, get **1 explicit approval**, implement on `dev`, verify |
+| Large / architectural change (new app/module, DB, auth, contracts, coupled decisions) | Delegate to `spec-and-slice`: **Gate 1** approve WHAT/WHY spec (`status: approved`), **Gate 2** approve task/slice breakdown, offer Orchestrator vs `/swarm`, implement on `dev`, verify, compile durable facts to `docs/wiki/` |
+| Bug, crash, failing/flaky test, or regression | Delegate to `debug` (reproduce and confirm root cause before editing) |
+| On-demand security review / OWASP / secret audit | Delegate to `security-audit` (read-only with `file:line` evidence) |
 | Project has `gitGuide: true` in `.agents/skill-workflow.json` | Include recommended commit message, branch commands, and PR title/body (`gh` + GitHub Web) or suggest `swf guide` without auto-committing/pushing |
 | Project enables optional LLM Wiki (`docs/wiki/` or external) | Use `swf wiki` (`init`, `status`, `context`, `lint`, `on`, `off`, `review`, `add`, `resolve`, `search`, `migrate`, `path`, `prune`) and delegate compilation rules to the `llm-wiki` skill |
 | Host is Antigravity and sidecar UI plugin `skill-workflow/swf_panel` is enabled | Exclusively in Antigravity, include the clickable pill `[Skill Workflow](sidecar://skill-workflow/swf_panel/)` at the end of relevant replies (do not auto-open the side pane) |
@@ -55,7 +60,7 @@ Do not activate when the user explicitly overrides the branch policy for an exte
 Return:
 - Version/update status (and whether user approved updating).
 - Git and GitHub remote check results (`branch`, `origin` status).
-- Triage classification (`micro-cambio` or `cambio significativo`).
+- Triage classification (`solo lectura`, `micro-cambio`, `mediano 1P`, or `grande 2P`).
 - Files created/modified and verification commands executed with results.
 
 ## References

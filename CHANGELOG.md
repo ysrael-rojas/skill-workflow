@@ -4,6 +4,25 @@ Todos los cambios notables de `skill-workflow` se documentan en este archivo.
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
+## [1.8.0] - 2026-12-30
+
+### Añadido
+- **Fase 1 — SSOT de skills, Capa A 1P/2P, `docs/specs/` y soporte Mobile:**
+  - Centralizado el catálogo en `src/constants.mjs` (`CORE_SKILLS`, `OPTIONAL_SKILLS`, `ALL_SKILLS`, `SPECS_REPO_DIR`) consumido por `install-global`, `uninstall-global`, `global-hooks`, `doctor`, `release` y `scripts/check.mjs`.
+  - Añadidas 3 nuevas skills compactas: `spec-and-slice` (con plantilla `references/spec-template.md`, anti-validación, 4 preguntas, `decision-challenge`, 1/2 puertas y brief `/swarm`), `debug` (causa raíz antes de parchear) y `security-audit` (solo lectura con evidencia `archivo:línea`).
+  - Actualizado `CONTRACT.md` (y copias sincronizadas) con autoría Git siempre humana, triage en 4 carriles (`Solo lectura`, `Micro-cambio`, `Mediano 1P`, `Grande 2P`) y persistencia de specs en `docs/specs/` (o ruta externa).
+  - Enriquecido `Bootstrap` en `skills/llm-wiki/SKILL.md` con recon *breadth-first* y convivencia explícita con `docs/specs/`.
+  - Soporte Mobile de serie: bloqueo de firmas (`*.keystore`, `*.jks`, `*.p12`, `*.mobileprovision`, `AuthKey_*.p8`) en `src/security-rules.mjs`, `.gitignore`, `.githooks/pre-commit` y CI, más autodetección y CI para **Flutter** y **Android/Gradle** en `src/detect.mjs` y `src/ci-template.mjs`.
+- **Fase 2 — Quality Gate mecánico `swf verify`:**
+  - Nuevos módulos `src/verify/{commands,diff-scanner,risk,cache}.mjs`, barrel `src/verify.mjs` y comando CLI `swf verify` (`--diff-only`, `--base`, `--timeout`, `--no-cache`, `--json`).
+  - Estados honestos `OK | FAIL | SKIP | NOT_RUN`, diff scanner anti falsos positivos (`.skip`/`.only` solo en tests, `catch {}`, secretos `FAIL`, presupuesto de líneas/archivos `WARN`), riesgo Tier `0/1/2` leído exclusivamente desde la rama base y cache local `<git-dir>/swf-verify-last.json` integrado en `swf release --check`.
+- **Fase 3 — *Compounding Loop*, *Escapes*, lector de Specs y `SessionStart`:**
+  - Nuevo `src/specs.mjs` para listar/parsear specs en modo `repo` y `external` (frontmatter, checklists sin bloques fenced, `swarmReady`, `activeSpec`).
+  - Escalera de promoción (`recommendPromotionLevel`) y detección de *escapes* desde `git revert` (`detectGitEscapes`) en `src/wiki/review.mjs`.
+  - Aviso autocontenido de 1 línea del Spec activo en `src/hooks/session-start-hook.mjs` (0 imports relativos, paridad `SPECS_REPO_DIR` en Check 11).
+- **Fase 4 — Sidecar UI `v1.8.0`:**
+  - Mantiene 2 grupos y 6 subpestañas (0 dependencias, 0 `innerHTML`, bundle IIFE clásico): banner de Spec activo y chip `Verify` en `Grafo`, `Registro` (`Micro-cambios | Specs / Planes` con `Copiar /swarm` y refresh `onPollState`), `Auditoría` (`Doctor | Verify | Pre-Release` con ejecución bajo demanda `POST /api/verify/run` protegida por `confirm: true`), tarjeta `Escapes recientes` y promoción en `Wiki`, bloque `Flujos / Skills` en `Comandos` y badges discretos en subpestañas.
+
 ## [1.7.0] - 2026-12-28
 
 ### Cambiado

@@ -4,7 +4,7 @@ description: "Trigger: llm-wiki, wiki del proyecto, memoria persistente, compila
 license: MIT
 metadata:
   author: "ysrael-rojas"
-  version: "1.7.0"
+  version: "1.8.0"
 ---
 
 ## Activation Contract
@@ -29,7 +29,7 @@ No la actives para micro-cambios triviales ni en proyectos donde la wiki esté d
 
 | Flujo | Cuándo usar | Acción |
 |---|---|---|
-| **Bootstrap** | Wiki recién creada (`status: unseeded`) | Inspeccionar código/tests en solo lectura, poblar `architecture.md` (y ADRs clave si existen), pasar `status: active`, anotar `bootstrap` en `log.md`. |
+| **Bootstrap** | Wiki recién creada (`status: unseeded`) | Ejecutar recon *breadth-first* en solo lectura (entry points, flujo real de ejecución/petición, side-effects ocultos como cron/webhooks/workers y hotspots), poblar `architecture.md` (y ADRs clave si existen) sin crear `CODEBASE-MAP.md` paralelo, pasar `status: active` y anotar `bootstrap` en `log.md`. |
 | **Read/Query** | Antes de cambios significativos o bugs complejos | Leer `index.md` y solo las páginas enlazadas relevantes (en hosts sin hook, ejecutar `swf wiki context` si existe). |
 | **Compile on Close** | Al cerrar cambios significativos o bugs no triviales | Actualizar páginas canónicas *in-place*, crear/superseder ADRs si cambió una decisión, registrar gotchas/contradicciones parseables y añadir entrada en `log.md`. |
 | **Lint/Resolve** | Al correr `swf wiki lint`, `review` o detectar obsolescencia | Resolver links rotos, páginas huérfanas, exceso de líneas en `index.md`, `sources` desactualizados, secretos o fricciones abiertas (`open` -> `resolved`/`promoted`). |
@@ -38,8 +38,9 @@ No la actives para micro-cambios triviales ni en proyectos donde la wiki esté d
 
 1. **Código fuente + historial Git (`raw`):** verdad operativa; máxima verdad técnica cuando difiera de notas antiguas.
 2. **LLM Wiki:** verdad estructural del proyecto (arquitectura, ADRs, invariantes, gotchas, contradicciones).
-3. **`docs/registro-cambios.md`:** solo micro-cambios de código (nunca mezclar con `wiki/log.md`).
-4. **`~/.gemini/config/AGENTS.md` (fuera del bloque marcado `skill-workflow:start/end`):** preferencias personales globales del usuario.
+3. **`docs/specs/` (o `~/.skill-workflow/wikis/<slug>/specs/` en modo `external`):** specs y planes históricos por feature/módulo; **nunca** guardarlos dentro de `docs/wiki/` para preservar el límite de `index.md` y evitar falsos `orphan-page` en `swf wiki lint`.
+4. **`docs/registro-cambios.md`:** solo micro-cambios de código (nunca mezclar con `wiki/log.md`).
+5. **`~/.gemini/config/AGENTS.md` (fuera del bloque marcado `skill-workflow:start/end`):** preferencias personales globales del usuario.
 
 ## Output Contract
 

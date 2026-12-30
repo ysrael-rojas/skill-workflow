@@ -1,5 +1,5 @@
 {
-  "version": "1.7.0",
+  "version": "1.8.0",
   "repo": "ysrael-rojas/skill-workflow",
   "stack": "node",
   "hasPersistence": false,

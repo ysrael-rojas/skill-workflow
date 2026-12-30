@@ -2,7 +2,8 @@ import {
   ALLOWED_ENV_EXAMPLES,
   POSIX_SECRET_PATTERN,
   SENSITIVE_EXACT_NAMES,
-  SENSITIVE_EXTENSIONS
+  SENSITIVE_EXTENSIONS,
+  SENSITIVE_NAME_PATTERNS
 } from './security-rules.mjs';
 
 const CI_DEFAULTS = {
@@ -19,7 +20,8 @@ function escapeRegex(value) {
 function buildSensitiveFilePatterns() {
   const exactParts = [...SENSITIVE_EXACT_NAMES].map(escapeRegex);
   const extParts = SENSITIVE_EXTENSIONS.map((ext) => `.*${escapeRegex(ext)}`);
-  const sensitivePattern = `(^|/)(${[...exactParts, ...extParts, '\\.env(\\..*)?'].join('|')})$`;
+  const namePatternParts = SENSITIVE_NAME_PATTERNS.map((pattern) => pattern.posix);
+  const sensitivePattern = `(^|/)(${[...exactParts, ...extParts, ...namePatternParts, '\\.env(\\..*)?'].join('|')})$`;
 
   const allowedEnvSuffixes = [...ALLOWED_ENV_EXAMPLES]
     .map((name) => name.replace(/^\.env\./, ''))
@@ -124,6 +126,27 @@ const STACK_SETUP_BUILDERS = {
     '        uses: dtolnay/rust-toolchain@stable',
     '        with:',
     '          components: clippy'
+  ],
+  flutter: () => [
+    '',
+    '      - name: Setup Flutter',
+    '        uses: subosito/flutter-action@v2',
+    '        with:',
+    "          channel: 'stable'",
+    '',
+    '      - name: Install dependencies',
+    '        run: flutter pub get'
+  ],
+  android: () => [
+    '',
+    '      - name: Setup Java',
+    '        uses: actions/setup-java@v4',
+    '        with:',
+    "          distribution: 'temurin'",
+    "          java-version: '17'",
+    '',
+    '      - name: Setup Gradle',
+    '        uses: gradle/actions/setup-gradle@v4'
   ]
 };
 

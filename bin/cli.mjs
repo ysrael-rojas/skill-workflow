@@ -25,6 +25,7 @@ import { runStatus } from '../src/commands/status.mjs';
 import { runUi } from '../src/commands/ui.mjs';
 import { runUninstallGlobal } from '../src/commands/uninstall-global.mjs';
 import { runUpdate } from '../src/commands/update.mjs';
+import { runVerify } from '../src/commands/verify.mjs';
 import { runWiki } from '../src/commands/wiki.mjs';
 
 const SHORT_FLAG_ALIASES = {
@@ -40,6 +41,7 @@ const COMMAND_HANDLERS = {
   update: ({ flags, cwd }) => runUpdate(flags, cwd),
   doctor: ({ flags, cwd }) => runDoctor(flags, cwd),
   release: ({ flags, cwd }) => runRelease(flags, cwd),
+  verify: ({ flags, cwd }) => runVerify(flags, cwd),
   'check-update': ({ flags, cwd }) => runCheckUpdate(flags, cwd),
   guide: ({ subcommand, flags, cwd }) => runGuide(subcommand, flags, cwd),
   status: ({ flags, cwd }) => runStatus(flags, cwd),

@@ -61,9 +61,21 @@
     const host = $('subtabs');
     clearChildren(host);
     const items = TAB_GROUPS[state.group] || TAB_GROUPS.flow;
+    const badges = state.snap?.badges || {};
 
     items.forEach((item, index) => {
       const active = item.id === state.tab;
+      const badgeChildren = [el('span', { textContent: item.label })];
+      if (item.id === 'doctor' && badges.doctorAlert) {
+        badgeChildren.push(el('span', { className: 'dot warn subtab-dot', title: 'Requiere atención' }));
+      }
+      if (item.id === 'wiki' && badges.wikiAlerts > 0) {
+        badgeChildren.push(el('span', { className: 'subtab-badge', textContent: String(badges.wikiAlerts) }));
+      }
+      if (item.id === 'log' && badges.activeSpecsCount > 0) {
+        badgeChildren.push(el('span', { className: 'subtab-badge', textContent: String(badges.activeSpecsCount) }));
+      }
+
       host.appendChild(el('button', {
         id: `subtab-${item.id}`,
         type: 'button',
@@ -73,7 +85,6 @@
         'aria-controls': `tab-${item.id}`,
         'aria-selected': String(active),
         tabindex: active ? 0 : -1,
-        textContent: item.label,
         onclick: () => onSelectTab(item.id),
         onkeydown: (event) => bindArrowTabNavigation(event, {
           items,
@@ -83,7 +94,7 @@
             host.querySelector(`.subtab[data-tab="${nextItem.id}"]`)?.focus();
           }
         })
-      }));
+      }, badgeChildren));
     });
   }
 

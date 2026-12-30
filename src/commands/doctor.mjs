@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { BLOCK_START_PREFIX, PACKAGE_VERSION, getGlobalPaths } from '../constants.mjs';
+import { BLOCK_START_PREFIX, CORE_SKILLS, PACKAGE_VERSION, getGlobalPaths } from '../constants.mjs';
 import { inspectGitStatus, isProtectedBranch } from '../git.mjs';
 import {
   createGuideTheme,
@@ -184,21 +184,40 @@ function collectWikiChecks(collector, { cwd, flags, paths, globalMeta }) {
   }
 }
 
+function collectGlobalSkillCoverage(paths) {
+  const missingGemini = [];
+  const missingAgents = [];
+  for (const skillName of CORE_SKILLS) {
+    if (!fs.existsSync(path.join(paths.geminiSkillsDir, skillName, 'SKILL.md'))) {
+      missingGemini.push(skillName);
+    }
+    if (!fs.existsSync(path.join(paths.globalSkillsDir, skillName, 'SKILL.md'))) {
+      missingAgents.push(skillName);
+    }
+  }
+  return { missingGemini, missingAgents };
+}
+
 async function collectGlobalAndVersionChecks(collector, { cwd, flags, paths, online }) {
-  const hasGeminiSkill = fs.existsSync(path.join(paths.geminiSkillDir, 'SKILL.md'));
-  const hasAgentsSkill = fs.existsSync(path.join(paths.globalSkillDir, 'SKILL.md'));
-  if (hasGeminiSkill && hasAgentsSkill) {
-    collector.add('OK', 'global-skill', 'Skill global instalada en ~/.gemini/config/skills/ y ~/.agents/skills/.');
-  } else if (hasGeminiSkill || hasAgentsSkill) {
-    const missing = hasGeminiSkill ? '~/.agents/skills/skill-workflow/' : '~/.gemini/config/skills/skill-workflow/';
+  const { missingGemini, missingAgents } = collectGlobalSkillCoverage(paths);
+  if (missingGemini.length === 0 && missingAgents.length === 0) {
+    collector.add(
+      'OK',
+      'global-skill',
+      `Skills globales (${CORE_SKILLS.join(', ')}) instaladas en ~/.gemini/config/skills/ y ~/.agents/skills/.`
+    );
+  } else if (missingGemini.length === CORE_SKILLS.length && missingAgents.length === CORE_SKILLS.length) {
+    collector.add('WARN', 'global-skill', 'Skills globales no instaladas (ejecuta "install-global").', 'swf install-global');
+  } else {
+    const details = [];
+    if (missingGemini.length > 0) details.push(`~/.gemini/config/skills/ (${missingGemini.join(', ')})`);
+    if (missingAgents.length > 0) details.push(`~/.agents/skills/ (${missingAgents.join(', ')})`);
     collector.add(
       'WARN',
       'global-skill',
-      `Falta copia global de la skill en ${missing}. Ejecuta "install-global" para cobertura completa en Antigravity App y multi-agente.`,
+      `Faltan skills globales en: ${details.join('; ')}. Ejecuta "install-global" para cobertura completa.`,
       'swf install-global'
     );
-  } else {
-    collector.add('WARN', 'global-skill', 'Skill global no instalada (ejecuta "install-global").', 'swf install-global');
   }
 
   if (fs.existsSync(paths.sessionStartHook)) {

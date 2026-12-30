@@ -33,7 +33,10 @@ export {
 } from './wiki/lint.mjs';
 export { stripFencedCodeBlocks } from './wiki/markdown.mjs';
 export {
+  PROMOTION_LADDER,
+  detectGitEscapes,
   parseGotchas,
+  recommendPromotionLevel,
   reviewProjectWiki
 } from './wiki/review.mjs';
 export {

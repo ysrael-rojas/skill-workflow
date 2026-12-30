@@ -10,6 +10,7 @@ import {
   shouldUseColor
 } from '../ui.mjs';
 import {
+  getAllGlobalSkillDirs,
   removeClaudeSessionStartHook,
   removeGeminiSessionStartHook
 } from './_shared/global-hooks.mjs';
@@ -47,16 +48,7 @@ function cleanMarkedContractFiles(paths, state) {
 }
 
 function removeGlobalSkillDirs(paths, { dryRun, removed, skipped }) {
-  const dirs = [
-    paths.geminiSkillDir,
-    paths.globalSkillDir,
-    paths.geminiWikiSkillDir,
-    paths.globalWikiSkillDir,
-    paths.claudeSkillDir,
-    paths.claudeWikiSkillDir
-  ];
-
-  for (const dir of dirs) {
+  for (const dir of getAllGlobalSkillDirs(paths)) {
     if (!fs.existsSync(dir)) {
       skipped.push(`${dir} (no existe)`);
       continue;

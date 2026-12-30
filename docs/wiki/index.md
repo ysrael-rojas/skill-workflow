@@ -13,6 +13,6 @@ updated: 2026-12-29
 - [log.md](log.md) — Registro cronológico de mutaciones y lints de la wiki
 
 ## Resumen rápido
-- **Contrato universal (v1.7.0):** Node `>= 18` ESM, cero dependencias externas, binarios `skill-workflow` y `swf`.
+- **Contrato universal (v1.8.0):** Node `>= 18` ESM, cero dependencias externas, binarios `skill-workflow` y `swf`.
 - **Memoria:** LLM Wiki en `docs/wiki/` (modo `repo`); micro-cambios exclusivamente en `docs/registro-cambios.md`.
 - **Preferencias personales:** `~/.gemini/config/AGENTS.md` fuera del bloque `skill-workflow:start/end`.

@@ -49,16 +49,52 @@ export function computeStateEtag(snapshot) {
     activeNode: snapshot.graph?.activeNodeId,
     topCommit: snapshot.graph?.commits?.[0]?.hash || null,
     upstream: snapshot.graph?.upstream,
-    latestTag: snapshot.graph?.latestTag
+    latestTag: snapshot.graph?.latestTag,
+    verifyStatus: snapshot.verifyStatus,
+    activeSpec: snapshot.activeSpec
+      ? `${snapshot.activeSpec.relPath}:${snapshot.activeSpec.status}:${snapshot.activeSpec.tasksDone}/${snapshot.activeSpec.tasksTotal}`
+      : null,
+    badges: snapshot.badges
   });
   return createHash('sha256').update(hashInput).digest('hex').slice(0, ETAG_LENGTH);
 }
 
 export function createPayloadBuilders({ effectiveHome, modules, workspaceStore }) {
-  const { constantsMod, statusCmdMod, gitGraphMod, wikiMod } = modules;
+  const { constantsMod, statusCmdMod, gitGraphMod, wikiMod, verifyMod, specsMod } = modules;
   const { PACKAGE_VERSION, getGlobalPaths } = constantsMod;
   const maxWikiLines = constantsMod.WIKI_MAX_LINES ?? DEFAULT_WIKI_MAX_LINES;
   const maxWikiBytes = constantsMod.WIKI_MAX_BYTES ?? DEFAULT_WIKI_MAX_BYTES;
+
+  function buildSpecsPayload(cwd) {
+    const list = specsMod.listProjectSpecs(cwd, effectiveHome);
+    const specs = (list.specs || []).map((spec) => ({
+      ...spec,
+      uri: spec.absPath && fs.existsSync(spec.absPath) ? pathToFileURL(spec.absPath).href : null
+    }));
+    const activeSpec = list.activeSpec
+      ? specs.find((spec) => spec.absPath === list.activeSpec.absPath) || null
+      : null;
+
+    return {
+      ok: Boolean(list.ok),
+      cwd,
+      mode: list.mode,
+      exists: Boolean(list.exists),
+      specs,
+      activeSpec
+    };
+  }
+
+  function computeWikiAlertCount(cwd) {
+    const resolved = wikiMod.resolveProjectWiki(cwd, effectiveHome);
+    if (!resolved.active || !resolved.wikiDir || !fs.existsSync(resolved.wikiDir)) {
+      return 0;
+    }
+    const reviewResult = wikiMod.reviewProjectWiki(cwd, effectiveHome, { all: false });
+    const openCount = (reviewResult.items || []).length;
+    const escapesCount = (reviewResult.escapes || []).length;
+    return openCount + escapesCount;
+  }
 
   function buildStatePayload(cwd) {
     const { payload, workingTree, git, manifest } = statusCmdMod.collectStatusData(
@@ -66,6 +102,25 @@ export function createPayloadBuilders({ effectiveHome, modules, workspaceStore }
       cwd
     );
     const graph = gitGraphMod.buildGitFlowGraph(cwd);
+    const verifyCache = verifyMod.readVerifyCache(cwd);
+    const verifyStatus = {
+      status: verifyCache.status,
+      fresh: Boolean(verifyCache.fresh),
+      tier: verifyCache.record?.tier ?? null,
+      timestamp: verifyCache.record?.timestamp ?? null
+    };
+
+    const specsPayload = buildSpecsPayload(cwd);
+    const activeSpecsCount = specsPayload.specs.filter(
+      (spec) => spec.status === 'in-progress' || spec.status === 'approved'
+    ).length;
+    const wikiAlerts = computeWikiAlertCount(cwd);
+    const badges = {
+      doctorAlert: !payload.hooksActive || !payload.gitignoreProtected || (verifyStatus.fresh && verifyStatus.status === 'FAIL'),
+      wikiAlerts,
+      activeSpecsCount
+    };
+
     const sensitiveSet = new Set(workingTree.sensitiveFiles);
     const files = workingTree.files.slice(0, MAX_STATE_FILES).map((file) => ({
       path: String(file.path || '').replace(/\\/g, '/'),
@@ -86,6 +141,9 @@ export function createPayloadBuilders({ effectiveHome, modules, workspaceStore }
       status: payload,
       triage: payload.triage,
       graph,
+      verifyStatus,
+      activeSpec: specsPayload.activeSpec,
+      badges,
       files,
       totalFiles: workingTree.files.length,
       isGitRepo: git.isRepo,
@@ -142,12 +200,15 @@ export function createPayloadBuilders({ effectiveHome, modules, workspaceStore }
     }
 
     const reviewResult = wikiMod.reviewProjectWiki(cwd, effectiveHome, { all: true });
+    const allItems = reviewResult.items || [];
+    const openCount = allItems.filter((item) => item.status === 'open').length;
     const review = {
       ok: Boolean(reviewResult.ok),
       disabled: Boolean(reviewResult.disabled),
-      total: reviewResult.total ?? (reviewResult.items ? reviewResult.items.length : 0),
-      openCount: reviewResult.openCount ?? 0,
-      items: (reviewResult.items || []).slice(0, MAX_WIKI_ITEMS),
+      total: reviewResult.total ?? allItems.length,
+      openCount,
+      items: allItems.slice(0, MAX_WIKI_ITEMS),
+      escapes: (reviewResult.escapes || []).slice(0, MAX_WIKI_ITEMS),
       prompt: reviewResult.prompt || ''
     };
 
@@ -164,5 +225,5 @@ export function createPayloadBuilders({ effectiveHome, modules, workspaceStore }
     return { ok: true, cwd, status, lint, review, search };
   }
 
-  return { buildStatePayload, buildWikiPayload };
+  return { buildStatePayload, buildWikiPayload, buildSpecsPayload };
 }

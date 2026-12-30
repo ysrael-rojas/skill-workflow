@@ -37,6 +37,10 @@ export const BLOCK_END_MARKER = '<!-- skill-workflow:end -->';
 export const WIKI_MAX_LINES = 40;
 export const WIKI_MAX_BYTES = 2560;
 export const WIKI_REPO_DIR = 'docs/wiki';
+export const SPECS_REPO_DIR = 'docs/specs';
+export const CORE_SKILLS = ['skill-workflow', 'spec-and-slice', 'debug', 'security-audit'];
+export const OPTIONAL_SKILLS = ['llm-wiki'];
+export const ALL_SKILLS = [...CORE_SKILLS, ...OPTIONAL_SKILLS];
 export const WIKI_MODES = ['repo', 'external'];
 export const WIKI_GOTCHA_TYPES = ['gotcha', 'contradiction', 'friction'];
 export const WIKI_GOTCHA_STATUSES = ['open', 'resolved', 'promoted'];
@@ -88,8 +92,10 @@ export function getGlobalPaths(homeDir) {
     geminiHooksJson: path.join(home, '.gemini', 'config', 'hooks.json'),
     claudeDir: path.join(home, '.claude'),
     claudeMd: path.join(home, '.claude', 'CLAUDE.md'),
+    geminiSkillsDir: path.join(home, '.gemini', 'config', 'skills'),
     geminiSkillDir: path.join(home, '.gemini', 'config', 'skills', 'skill-workflow'),
     geminiWikiSkillDir: path.join(home, '.gemini', 'config', 'skills', 'llm-wiki'),
+    globalSkillsDir: path.join(home, '.agents', 'skills'),
     globalSkillDir: path.join(home, '.agents', 'skills', 'skill-workflow'),
     globalWikiSkillDir: path.join(home, '.agents', 'skills', 'llm-wiki'),
     claudeSkillsDir: path.join(home, '.claude', 'skills'),
